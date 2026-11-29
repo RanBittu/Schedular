@@ -12,7 +12,7 @@ export const workspaceModes = {
     label: 'Work / Projects', short: 'Work', description: 'Sprints, deliverables, meetings, and deep work.',
     category: 'Project', categories: 'Projects', topic: 'Deliverable or milestone', topics: 'Deliverables & Milestones',
     planner: 'Daily Planner', todos: 'Task Checklist', attendance: 'Work Log',
-    timer: 'Deep Work Pomodoro', review: 'Review', reviews: 'Deadlines & Reviews', tracker: 'Deadlines & Reviews',
+    timer: 'Deep Work Timer', review: 'Review', reviews: 'Deadlines & Reviews', tracker: 'Deadlines & Reviews',
     upcoming: 'Upcoming Deadlines & Reviews', present: 'Checked in', absent: 'Missed', defaults: 'Default Work Projects',
   },
   personal: {
