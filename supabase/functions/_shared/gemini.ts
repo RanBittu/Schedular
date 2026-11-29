@@ -62,7 +62,10 @@ export async function forwardSchedule(request: Request, apiKey?: string, authori
   const model = geminiModels.find((candidate) => candidate === request.headers.get(geminiModelHeader));
   if (!model) return scheduleJson({ error: 'Choose a supported Gemini model.' }, 400);
   const key = apiKey?.trim();
-  if (!key) return scheduleJson({ error: 'Add a Gemini API key in PDF Import or Settings.' }, 400);
+  if (!key) return scheduleJson({
+    code: 'SCHEDULER_KEY_REQUIRED',
+    error: 'Shared timetable import is unavailable. Open Gemini API key below, paste your key, then select Save key and upload again.',
+  }, 503);
 
   if (Number(request.headers.get('Content-Length')) > maxFileBytes) {
     return scheduleJson({ error: 'The timetable file exceeds 20 MB.' }, 413);
@@ -89,11 +92,11 @@ export async function forwardSchedule(request: Request, apiKey?: string, authori
   }
   if (!size) return scheduleJson({ error: 'Choose a nonempty file.' }, 400);
 
+  const timeout = AbortSignal.timeout(85_000);
   try {
     const denied = await authorize?.();
     if (denied) return denied;
     const body = geminiPayload(await new Blob(chunks).arrayBuffer(), mimeType);
-    const timeout = AbortSignal.timeout(85_000);
     const response = await requestGemini(model, key, body, AbortSignal.any([request.signal, timeout]));
     if (!response.ok) {
       void response.body?.cancel().catch(() => {});
@@ -108,6 +111,7 @@ export async function forwardSchedule(request: Request, apiKey?: string, authori
       },
     });
   } catch {
+    if (timeout.aborted) return scheduleJson({ error: 'Gemini took too long to read this file. Try again with a smaller PDF or screenshot.' }, 504);
     return scheduleJson({ error: 'Could not reach Gemini. Try again.' }, 502);
   }
 }

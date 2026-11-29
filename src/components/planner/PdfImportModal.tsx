@@ -3,7 +3,7 @@ import { AlertCircle, CheckCircle2, FileUp, Loader2, Plus, Trash2 } from 'lucide
 import type { ParsedScheduleRow } from '@/types/scheduler';
 import { useScheduler } from '@/store/SchedulerContext';
 import { useAccount } from '@/store/AccountContext';
-import { extractSchedule } from '@/services/geminiSchedule';
+import { extractSchedule, ScheduleImportError } from '@/services/geminiSchedule';
 import { getGeminiKey } from '@/services/geminiKey';
 import { GeminiKeyEditor } from '@/components/settings/GeminiKeyEditor';
 import { getDayName, isIsoCalendarDate, toIsoDate } from '@/utils/dateUtils';
@@ -23,6 +23,7 @@ export function PdfImportModal({ open = true, onClose, onImported, inline = fals
   const { importScheduleRows } = useScheduler();
   const account = useAccount();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const keyDetails = useRef<HTMLDetailsElement>(null);
   const activeRequest = useRef<AbortController | null>(null);
 
   const [dragging, setDragging] = useState(false);
@@ -77,6 +78,7 @@ export function PdfImportModal({ open = true, onClose, onImported, inline = fals
       setFileName(file.name);
     } catch (error) {
       if (activeRequest.current === request) {
+        if (error instanceof ScheduleImportError && error.showKeyEditor && keyDetails.current) keyDetails.current.open = true;
         setErrorMsg(error instanceof Error ? error.message : String(error));
       }
     } finally {
@@ -162,7 +164,7 @@ export function PdfImportModal({ open = true, onClose, onImported, inline = fals
             </button>
           </div>
 
-          <details className="space-y-3">
+          <details ref={keyDetails} className="space-y-3">
             <summary className="cursor-pointer text-sm font-semibold">Gemini API key</summary>
             <GeminiKeyEditor disabled={loading} />
           </details>
