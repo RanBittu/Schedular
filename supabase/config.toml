@@ -1,0 +1,4 @@
+project_id = "scheduler"
+
+[functions.schedule-ai]
+verify_jwt = true

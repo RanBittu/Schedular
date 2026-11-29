@@ -1,0 +1,140 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { applyPatch, decodeWorkspace, diffWorkspace, encodeWorkspace, readWorkspace, writeWorkspace, type Account, type Workspace } from '@/services/cloud';
+import type { SchedulerDatabase } from '@/types/scheduler';
+
+export function useCloudWorkspace({ client, session }: Account) {
+  const userId = session.user.id;
+  const cacheKey = `scheduler_pending_v1:${userId}`;
+  const [db, setDbState] = useState<SchedulerDatabase | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [status, setStatus] = useState('Connecting to cloud…');
+  const base = useRef<Workspace>(encodeWorkspace(null));
+  const current = useRef<SchedulerDatabase | null>(null);
+  const inFlight = useRef<Promise<void>>();
+  const pullNeeded = useRef(true);
+  const mounted = useRef(false);
+  const bootstrapped = useRef(false);
+  const pending = useRef<ReturnType<typeof setTimeout>>();
+
+  const publish = useCallback((next: SchedulerDatabase | null) => {
+    current.current = next;
+    setDbState(next);
+  }, []);
+
+  const savePending = useCallback(() => {
+    try {
+      const patch = diffWorkspace(base.current, encodeWorkspace(current.current));
+      if (Object.keys(patch).length) localStorage.setItem(cacheKey, JSON.stringify(patch));
+      else localStorage.removeItem(cacheKey);
+    } catch { /* storage may be unavailable */ }
+  }, [cacheKey]);
+
+  const runSync = useCallback(async (): Promise<boolean> => {
+    if (!mounted.current) return false;
+    clearTimeout(pending.current);
+    try {
+      if (pullNeeded.current || !bootstrapped.current) {
+        pullNeeded.current = false;
+        // The read RPC returns an empty workspace for new accounts. The first save creates the profile.
+        const remote = await readWorkspace(client);
+        if (!mounted.current) return false;
+        let changes = diffWorkspace(base.current, encodeWorkspace(current.current));
+        if (!bootstrapped.current) {
+          try { changes = JSON.parse(localStorage.getItem(cacheKey) ?? '{}'); } catch { /* ignore stale cache */ }
+        }
+        base.current = remote;
+        publish(decodeWorkspace(applyPatch(remote, changes)));
+        bootstrapped.current = true;
+        setLoaded(true);
+        savePending();
+      }
+
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (!current.current) break;
+        const sent = encodeWorkspace(current.current);
+        const before = base.current;
+        const patch = diffWorkspace(before, sent);
+        if (!Object.keys(patch).length) break;
+        setStatus('Syncing…');
+        const result = await writeWorkspace(client, before.revision, patch);
+        if (!mounted.current) return false;
+        const edits = diffWorkspace(result.conflict ? before : sent, encodeWorkspace(current.current));
+        base.current = result.workspace;
+        publish(decodeWorkspace(applyPatch(result.workspace, edits)));
+        savePending();
+        if (attempt === 3 && Object.keys(diffWorkspace(base.current, encodeWorkspace(current.current))).length) {
+          throw new Error('Workspace changed on another device. Retry sync.');
+        }
+      }
+      if (mounted.current) setStatus('Cloud sync is up to date.');
+      return true;
+    } catch (error) {
+      pullNeeded.current = true;
+      if (mounted.current) {
+        setStatus(error && typeof error === 'object' && 'message' in error
+          ? String(error.message) : 'Cloud sync failed. Retry when connected.');
+      }
+      return false;
+    }
+  }, [cacheKey, client, publish, savePending]);
+
+  const flush = useCallback(function sync(): Promise<void> {
+    if (inFlight.current) return inFlight.current;
+    const request = runSync().then((succeeded) => {
+      inFlight.current = undefined;
+      if (succeeded && pullNeeded.current && mounted.current) queueMicrotask(() => void sync());
+    });
+    inFlight.current = request;
+    return request;
+  }, [runSync]);
+
+  const schedule = useCallback(() => {
+    clearTimeout(pending.current);
+    pending.current = setTimeout(() => void flush(), 220);
+  }, [flush]);
+
+  const setDb = useCallback((update: (previous: SchedulerDatabase) => SchedulerDatabase) => {
+    if (!current.current) return;
+    const next = update(current.current);
+    if (next === current.current) return;
+    publish(next);
+    savePending();
+    schedule();
+  }, [publish, savePending, schedule]);
+
+  const initialize = useCallback(async (next: SchedulerDatabase) => {
+    publish(next);
+    savePending();
+    await flush();
+  }, [flush, publish, savePending]);
+
+  useEffect(() => {
+    mounted.current = true;
+    const pull = () => { pullNeeded.current = true; schedule(); };
+    const channel = client.channel(`scheduler:${userId}:${crypto.randomUUID()}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `user_id=eq.${userId}` }, pull)
+      .subscribe((state) => { if (state === 'SUBSCRIBED') pull(); });
+    window.addEventListener('online', pull);
+    window.addEventListener('focus', pull);
+    void flush();
+    return () => {
+      mounted.current = false;
+      clearTimeout(pending.current);
+      window.removeEventListener('online', pull);
+      window.removeEventListener('focus', pull);
+      void client.removeChannel(channel);
+    };
+  }, [client, flush, schedule, userId]);
+
+  useEffect(() => {
+    if (db && (pullNeeded.current || Object.keys(diffWorkspace(base.current, encodeWorkspace(db))).length)) schedule();
+  }, [db, schedule]);
+
+  const syncBeforeSignOut = async () => {
+    const hasChanges = () => Object.keys(diffWorkspace(base.current, encodeWorkspace(current.current))).length > 0;
+    if (hasChanges() || inFlight.current) await flush();
+    return !hasChanges();
+  };
+  const retry = () => { pullNeeded.current = true; void flush(); };
+  return { db, setDb, loaded, status, initialize, retry, syncBeforeSignOut };
+}

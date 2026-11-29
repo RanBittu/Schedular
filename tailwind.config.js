@@ -1,0 +1,50 @@
+/** @type {import('tailwindcss').Config} */
+export default {
+  darkMode: ['selector', '[data-theme="dark"]'],
+  content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
+  theme: {
+    extend: {
+      colors: {
+        'bg-main': 'rgb(from var(--bg-main) r g b / <alpha-value>)',
+        'bg-card': 'rgb(from var(--bg-card) r g b / <alpha-value>)',
+        'bg-elevated': 'rgb(from var(--bg-elevated) r g b / <alpha-value>)',
+        'border-subtle': 'rgb(from var(--border-subtle) r g b / <alpha-value>)',
+        'text-primary': 'rgb(from var(--text-primary) r g b / <alpha-value>)',
+        'text-secondary': 'rgb(from var(--text-secondary) r g b / <alpha-value>)',
+        'text-muted': 'rgb(from var(--text-muted) r g b / <alpha-value>)',
+        'accent-primary': 'rgb(from var(--accent-primary) r g b / <alpha-value>)',
+        'accent-hover': 'rgb(from var(--accent-hover) r g b / <alpha-value>)',
+        'accent-secondary': 'rgb(from var(--accent-secondary) r g b / <alpha-value>)',
+        'success-text': 'rgb(from var(--success-text) r g b / <alpha-value>)',
+        'success-bg': 'rgb(from var(--success-bg) r g b / <alpha-value>)',
+        'danger-text': 'rgb(from var(--danger-text) r g b / <alpha-value>)',
+        'danger-bg': 'rgb(from var(--danger-bg) r g b / <alpha-value>)',
+        'holiday-text': 'rgb(from var(--holiday-text) r g b / <alpha-value>)',
+        'holiday-bg': 'rgb(from var(--holiday-bg) r g b / <alpha-value>)',
+        'neutral-text': 'rgb(from var(--neutral-text) r g b / <alpha-value>)',
+        'neutral-bg': 'rgb(from var(--neutral-bg) r g b / <alpha-value>)',
+        canvas: '#FEFAE0',
+        sand: '#FAEDCD',
+        olive: '#E9EDC9',
+        sage: '#CCD5AE',
+        bronze: '#D4A373',
+        ink: '#2B2D26',
+        mutedInk: '#6B705C',
+        forest: '#3A422E',
+        terracotta: '#C86D51',
+      },
+      fontFamily: {
+        sans: ['"Plus Jakarta Sans"', '"Inter"', 'system-ui', 'sans-serif'],
+      },
+      borderRadius: {
+        card: '18px',
+        widget: '20px',
+      },
+      boxShadow: {
+        soft: '0 4px 20px -2px rgba(43, 45, 38, 0.05), 0 1px 4px -1px rgba(43, 45, 38, 0.03)',
+        card: '0 8px 30px rgba(43, 45, 38, 0.04)',
+      },
+    },
+  },
+  plugins: [],
+};

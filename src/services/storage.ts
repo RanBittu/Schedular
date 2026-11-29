@@ -1,0 +1,66 @@
+import { defaultSettings } from '@/services/workspaceDefaults';
+import { SchedulerDatabase } from '@/types/scheduler';
+
+const STORAGE_KEY = 'scheduler_app_db_v1';
+
+export function loadLocalDatabase(): SchedulerDatabase | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SchedulerDatabase>;
+    if (!Array.isArray(parsed?.students) || !parsed.students.length ||
+        !Array.isArray(parsed.studyDays) || !Array.isArray(parsed.tests)) return null;
+
+    // Migrate legacy studyDays statuses ('present'/'absent' -> 'completed'/'incomplete')
+    // and derive attendanceRecords if upgrading from v1 without attendanceRecords
+    const migratedStudyDays = parsed.studyDays.map((d) => {
+      const rawStatus = d.status as string;
+      if (rawStatus === 'present') return { ...d, status: 'completed' as const };
+      if (rawStatus === 'absent') return { ...d, status: 'incomplete' as const };
+      return d;
+    });
+
+    let attendanceRecords = parsed.attendanceRecords;
+    if (!Array.isArray(attendanceRecords)) {
+      const derivedMap = new Map<string, { id: string; studentId: string; date: string; status: 'present' | 'absent' | 'holiday' }>();
+      parsed.studyDays.forEach((d) => {
+        const rawStatus = d.status as string;
+        if (rawStatus === 'present' || rawStatus === 'absent' || rawStatus === 'holiday') {
+          const key = `${d.studentId}::${d.date}`;
+          if (!derivedMap.has(key)) {
+            derivedMap.set(key, {
+              id: `att-${d.studentId}-${d.date}`,
+              studentId: d.studentId,
+              date: d.date,
+              status: rawStatus,
+            });
+          }
+        }
+      });
+      attendanceRecords = Array.from(derivedMap.values());
+    }
+
+    return {
+      students: parsed.students,
+      activeStudentId: parsed.activeStudentId || parsed.students[0].id,
+      studyDays: migratedStudyDays,
+      attendanceRecords,
+      tests: parsed.tests,
+      todos: Array.isArray(parsed.todos) ? parsed.todos : [],
+      theme: parsed.theme === 'dark' || parsed.theme === 'light' ? parsed.theme : undefined,
+      focusSessions: Array.isArray(parsed.focusSessions) ? parsed.focusSessions : [],
+      settings: { ...defaultSettings, ...(parsed.settings ?? {}) },
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveLocalDatabase(db: SchedulerDatabase | null): void {
+  try {
+    if (db) localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+    else localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    console.warn('Failed to persist Scheduler data to localStorage.');
+  }
+}
