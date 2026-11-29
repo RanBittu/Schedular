@@ -1,3 +1,4 @@
+import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { DateOrderButton } from '@/components/ui/DateOrderButton';
 import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
 import { QuickActions } from '@/components/ui/QuickActions';
@@ -51,7 +52,10 @@ export function TodoView() {
         </QuickActions>
       </header>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" variant={allDates ? 'secondary' : 'outline'}
+        <FilterDropdown className="w-full md:hidden" label="Dates" value={allDates ? 'all' : 'selected'}
+          onChange={(value) => setAllDates(value === 'all')}
+          options={[{ value: 'selected', label: 'Selected date' }, { value: 'all', label: 'All dates' }]} />
+        <Button type="button" size="sm" className="hidden md:inline-flex" variant={allDates ? 'secondary' : 'outline'}
           aria-pressed={allDates} onClick={() => setAllDates(!allDates)}>All dates</Button>
         {allDates && <DateOrderButton newestFirst={newestFirst} onToggle={() => setNewestFirst(!newestFirst)} />}
       </div>
@@ -66,6 +70,10 @@ export function TodoView() {
           onClick={() => { progressBar.current?.scrollIntoView({ block: 'center' }); progressBar.current?.focus({ preventScroll: true }); }} />
       </MetricGrid>
       <Card className="space-y-4 p-3 sm:p-5">
+        <FilterDropdown className="md:hidden" label="Status" value={taskFilter} onChange={setTaskFilter}
+          options={[
+            { value: 'all', label: 'All tasks' }, { value: 'completed', label: 'Completed' }, { value: 'remaining', label: 'Remaining' },
+          ]} />
         <div ref={progressBar} role="progressbar" tabIndex={-1} aria-label={allDates ? 'Task progress' : 'Daily progress'}
           aria-valuenow={percent} aria-valuetext={`${completed} of ${tasks.length} tasks complete`}
           className="h-2 overflow-hidden rounded-full bg-bg-elevated focus:outline focus:outline-2 focus:outline-accent-primary">

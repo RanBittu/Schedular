@@ -1,3 +1,4 @@
+import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
 import { QuickActions } from '@/components/ui/QuickActions';
 import React, { useMemo, useState } from 'react';
@@ -41,6 +42,14 @@ export function TestTrackerView() {
 
   const studentTests = useMemo(() => allTests.filter((test) => test.kind !== 'review'), [allTests]);
   const [selectedSubject, setSubjectFilter] = useState('');
+  const statusOptions = [
+    { value: 'all', label: 'All Tests' },
+    { value: 'pending', label: 'Pending Score' },
+    { value: 'graded', label: 'Graded' },
+    { value: 'not_conducted', label: 'Not Conducted' },
+    { value: 'missed', label: 'Missed / Absent' },
+    { value: 'holiday', label: 'Holiday' },
+  ] as const;
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'graded' | 'not_conducted' | 'missed' | 'holiday'>('all');
   const [localSearch, setLocalSearch] = useState('');
   const [selectedDate, setSelectedDate] = useState(() => toIsoDate(new Date()));
@@ -317,7 +326,7 @@ export function TestTrackerView() {
                 type="button"
                 onClick={() => setViewAllDates((v) => !v)}
                 className={cn(
-                  'rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors',
+                  'hidden rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors md:inline-flex',
                   viewAllDates
                     ? 'bg-[#3A422E] text-[#FEFAE0] dark:bg-accent-primary dark:text-bg-main'
                     : 'text-[#6B705C] hover:bg-[#FAEDCD] dark:text-text-secondary dark:hover:bg-bg-elevated'
@@ -328,24 +337,21 @@ export function TestTrackerView() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: 'all', label: 'All Tests' },
-                { id: 'pending', label: 'Pending Score' },
-                { id: 'graded', label: 'Graded' },
-                { id: 'not_conducted', label: 'Not Conducted' },
-                { id: 'missed', label: 'Missed / Absent' },
-                { id: 'holiday', label: 'Holiday' },
-              ] as const
-            ).map((pill) => (
+          <FilterDropdown className="w-full md:hidden" label="Dates" value={viewAllDates ? 'all' : 'selected'}
+            onChange={(value) => setViewAllDates(value === 'all')}
+            options={[{ value: 'selected', label: 'Selected date' }, { value: 'all', label: 'All dates' }]} />
+          <FilterDropdown className="w-full md:hidden" label="Status" value={statusFilter}
+            onChange={setStatusFilter} options={statusOptions} />
+          <div className="hidden flex-wrap md:flex items-center gap-1.5">
+            {statusOptions.map((pill) => (
               <button
-                key={pill.id}
+                key={pill.value}
                 type="button"
-                onClick={() => setStatusFilter(pill.id)}
+                aria-pressed={statusFilter === pill.value}
+                onClick={() => setStatusFilter(pill.value)}
                 className={cn(
                   'rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors',
-                  statusFilter === pill.id
+                  statusFilter === pill.value
                     ? 'bg-[#3A422E] text-[#FEFAE0] dark:bg-accent-primary dark:text-bg-main'
                     : 'bg-[#FEFAE0] border border-[#E5DEC9] text-[#6B705C] hover:bg-[#FAEDCD] dark:bg-bg-elevated dark:border-border-subtle dark:text-text-secondary dark:hover:bg-border-subtle'
                 )}
@@ -356,7 +362,9 @@ export function TestTrackerView() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-[#EDE6D0] dark:border-border-subtle pt-3">
+        <FilterDropdown className="md:hidden" label="Subject" value={subjectFilter} onChange={setSubjectFilter}
+          options={subjects.map((subj) => ({ value: subj, label: subj || 'All subjects' }))} />
+        <div className="hidden flex-wrap items-center gap-1.5 md:flex border-t border-[#EDE6D0] dark:border-border-subtle pt-3">
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B705C] dark:text-text-secondary mr-1">
             Subject:
           </span>

@@ -1,7 +1,11 @@
-export const geminiModels = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-2.5-flash'] as const;
+export const geminiModels = ['gemini-3.5-flash-lite', 'gemini-3.6-flash'] as const;
 export const maxFileBytes = 20 * 1024 * 1024;
 export const geminiMediaTypes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
 export const geminiModelHeader = 'x-scheduler-gemini-model';
+export const geminiTimeoutCode = 'SCHEDULE_AI_TIMEOUT';
+export const uploadTimeoutCode = 'SCHEDULE_UPLOAD_TIMEOUT';
+export const geminiTimeoutMs = 60_000;
+const uploadTimeoutMs = 20_000;
 
 const scheduleSchema = {
   type: 'object',
@@ -38,7 +42,11 @@ Read every page and scan each date row through the rightmost subject column. Ext
 For a merged exam cell, use the subject encoded in the exam ID. "GRAND TEST" is the exam type, not the subject. For example, "GRAND TEST GT-3_2nd LANG" produces subject "2nd LANG", topic "GRAND TEST GT-3_2nd LANG", and is_test true. Keep topic text in the original language. Before replying, check that each date has one entry for every filled subject cell, including the last column.`;
   return JSON.stringify({
     contents: [{ parts: [{ inline_data: { mime_type: mimeType, data } }, { text: instruction }] }],
-    generationConfig: { response_mime_type: 'application/json', responseJsonSchema: scheduleSchema },
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseJsonSchema: scheduleSchema,
+      thinkingConfig: { thinkingLevel: 'MINIMAL' },
+    },
   });
 }
 
@@ -71,47 +79,67 @@ export async function forwardSchedule(request: Request, apiKey?: string, authori
     return scheduleJson({ error: 'The timetable file exceeds 20 MB.' }, 413);
   }
   if (!request.body) return scheduleJson({ error: 'Choose a nonempty file.' }, 400);
-  const reader = request.body.getReader();
+
+  try {
+    const denied = await authorize?.();
+    if (denied) return denied;
+    const upload = await readScheduleUpload(request.body, request.signal);
+    if (upload instanceof Response) return upload;
+    const body = geminiPayload(upload, mimeType);
+    const timeout = AbortSignal.timeout(geminiTimeoutMs);
+    try {
+      const response = await requestGemini(model, key, body, AbortSignal.any([request.signal, timeout]));
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => {});
+        if (response.status === 408 || response.status === 504) return scheduleTimeout();
+        const error = response.status === 429 ? 'Gemini rate limit reached.' : 'Gemini could not process the timetable.';
+        return scheduleJson({ error }, response.status);
+      }
+      return scheduleJson(await response.json());
+    } catch (error) {
+      if (timeout.aborted) return scheduleTimeout();
+      throw error;
+    }
+  } catch {
+    return scheduleJson({ error: 'Could not reach Gemini. Try again.' }, 502);
+  }
+}
+
+async function readScheduleUpload(stream: ReadableStream<Uint8Array<ArrayBuffer>>, requestSignal: AbortSignal) {
+  if (requestSignal.aborted) return scheduleJson({ error: 'Timetable upload cancelled.' }, 400);
+
+  const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(uploadTimeoutMs)]);
+  const reader = stream.getReader();
+  const cancel = () => { void reader.cancel().catch(() => {}); };
+  signal.addEventListener('abort', cancel, { once: true });
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
+
   try {
     for (;;) {
       const { done, value } = await reader.read();
+      if (signal.aborted) return scheduleJson({
+        code: uploadTimeoutCode,
+        error: 'The timetable upload did not finish. Retry the file.',
+      }, 408);
       if (done) break;
       size += value.byteLength;
       if (size > maxFileBytes) {
-        void reader.cancel().catch(() => {});
+        cancel();
         return scheduleJson({ error: 'The timetable file exceeds 20 MB.' }, 413);
       }
       chunks.push(value);
     }
+    if (!size) return scheduleJson({ error: 'Choose a nonempty file.' }, 400);
+    return await new Blob(chunks).arrayBuffer();
   } catch {
     return scheduleJson({ error: 'Could not read the timetable upload.' }, 400);
   } finally {
+    signal.removeEventListener('abort', cancel);
     reader.releaseLock();
   }
-  if (!size) return scheduleJson({ error: 'Choose a nonempty file.' }, 400);
+}
 
-  const timeout = AbortSignal.timeout(85_000);
-  try {
-    const denied = await authorize?.();
-    if (denied) return denied;
-    const body = geminiPayload(await new Blob(chunks).arrayBuffer(), mimeType);
-    const response = await requestGemini(model, key, body, AbortSignal.any([request.signal, timeout]));
-    if (!response.ok) {
-      void response.body?.cancel().catch(() => {});
-      const error = response.status === 429 ? 'Gemini rate limit reached.' : 'Gemini could not process the timetable.';
-      return scheduleJson({ error }, response.status);
-    }
-    return new Response(response.body, {
-      status: response.status,
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-store',
-      },
-    });
-  } catch {
-    if (timeout.aborted) return scheduleJson({ error: 'Gemini took too long to read this file. Try again with a smaller PDF or screenshot.' }, 504);
-    return scheduleJson({ error: 'Could not reach Gemini. Try again.' }, 502);
-  }
+function scheduleTimeout() {
+  return scheduleJson({ code: geminiTimeoutCode, error: 'Gemini timed out while reading this timetable.' }, 504);
 }

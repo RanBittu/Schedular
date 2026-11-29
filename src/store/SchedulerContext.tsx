@@ -24,6 +24,12 @@ import { getSubjectBadgeStyle } from '@/utils/gradeUtils';
 import { plainText } from '@/utils/plainText';
 import { addDays, getDayName, isIsoCalendarDate, toIsoDate } from '@/utils/dateUtils';
 
+type NewStudent = Pick<StudentProfile, 'name' | 'grade'> & {
+  email?: string;
+  useCase: UseCase;
+  plannerModes: PlannerMode[];
+};
+
 interface SchedulerContextValue {
   db: SchedulerDatabase;
   activeStudent: StudentProfile;
@@ -52,7 +58,7 @@ interface SchedulerContextValue {
   globalSearch: string;
   setGlobalSearch: (query: string) => void;
   switchStudent: (studentId: string) => void;
-  addStudent: (name: string, grade: string, email: string) => void;
+  addStudent: (profile: NewStudent) => void;
   updateStudentProfile: (
     studentId: string,
     updates: Partial<
@@ -88,7 +94,7 @@ interface SchedulerContextValue {
   toggleCatchUpDone: (dayId: string) => void;
   addStudyDays: (items: Array<Omit<StudyDayItem, 'id' | 'studentId' | 'source'>>) => void;
   deleteStudyDay: (dayId: string) => void;
-  importScheduleRows: (rows: ParsedScheduleRow[]) => { addedDays: number; addedTests: number; skippedDays: number };
+  importScheduleRows: (rows: ParsedScheduleRow[], source?: 'pdf' | 'manual') => { addedDays: number; addedTests: number; skippedDays: number };
   upsertTestScore: (
     testId: string,
     marksObtained: number,
@@ -313,9 +319,9 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     setDb((prev) => ({ ...prev, activeStudentId: studentId }));
   };
 
-  const addStudent = (name: string, grade: string, email: string) => {
+  const addStudent = ({ name, grade, email, useCase, plannerModes }: NewStudent) => {
     const cleanName = plainText(name);
-    if (!cleanName) return;
+    if (!cleanName || !plannerModes.length) return;
     const words = cleanName.split(/\s+/);
     const initials = words
       .slice(0, 2)
@@ -323,12 +329,12 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
       .join('');
 
     const newStudent: StudentProfile = {
-      id: `stu-${Date.now()}`,
+      id: crypto.randomUUID(),
       name: cleanName,
       grade: plainText(grade) || (useCase === 'study' ? 'Class 10' : ''),
       useCase,
-      plannerModes: defaultPlannerModes(useCase),
-      email: plainText(email) || `${cleanName.toLowerCase().replace(/\s+/g, '.')}@scheduler.edu`,
+      plannerModes,
+      email: plainText(email ?? '') || `${cleanName.toLowerCase().replace(/\s+/g, '.')}@scheduler.edu`,
       initials: initials || 'ST',
       avatarBg: AVATAR_PALETTE[db.students.length % AVATAR_PALETTE.length],
       targetAttendance: 85,
@@ -687,7 +693,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     }));
   };
 
-  const importScheduleRows = (rows: ParsedScheduleRow[]) => {
+  const importScheduleRows = (rows: ParsedScheduleRow[], source: 'pdf' | 'manual' = 'pdf') => {
     const addedStudyDays: StudyDayItem[] = [];
     const addedTests: TestRecord[] = [];
     const entryKey = (date: string, subject: string, topic: string) =>
@@ -713,7 +719,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
         topic,
         isTest: row.is_test,
         status: 'pending',
-        source: 'pdf',
+        source,
       });
 
       if (row.is_test) {
@@ -730,7 +736,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
           notes: attendance === 'absent' ? 'Marked missed because attendance is Absent.'
             : attendance === 'holiday' ? 'Not conducted because attendance is Holiday.' : '',
           status: attendance === 'absent' ? 'missed' : attendance === 'holiday' ? 'holiday' : 'pending',
-          source: 'pdf',
+          source,
         });
       }
     }

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState, useEffect } from 'react';
+import { useMemo, useRef, useState, useEffect } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -6,7 +6,6 @@ import {
   ChevronDown,
   Menu,
   Moon,
-  Plus,
   Search,
   Sun,
   Trash2,
@@ -19,8 +18,9 @@ import { useScheduler } from '@/store/SchedulerContext';
 import { useTheme } from '@/store/ThemeContext';
 import { ProfileAvatar } from '@/components/profile/AvatarPicker';
 import { getUseCase, workspaceModes } from '@/services/workspaceModes';
+import { CreateProfileForm } from '@/components/profile/CreateProfileForm';
 import { StudentProfileModal } from '@/components/profile/StudentProfileModal';
-import { Button, Input, Modal } from '@/components/ui/Primitives';
+import { Button, Modal } from '@/components/ui/Primitives';
 import { formatShortDate } from '@/utils/dateUtils';
 import { cn } from '@/utils/cn';
 import { userGuideLabel } from './workspacePages';
@@ -54,10 +54,6 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [studentToDelete, setStudentToDelete] = useState<StudentProfile | null>(null);
   const [searchFocused, setSearchFocused] = useState(false);
-
-  const [newName, setNewName] = useState('');
-  const [newGrade, setNewGrade] = useState('');
-  const [newEmail, setNewEmail] = useState('');
 
   const switcherRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
@@ -94,17 +90,6 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
         .slice(0, 4),
     };
   }, [globalSearch, plannerModes, studentStudyDays, studentTests, useCase, pdfEnabled]);
-
-  const handleCreateStudent = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newName.trim()) return;
-    addStudent(newName, newGrade, newEmail);
-    setNewName('');
-    setNewGrade('');
-    setNewEmail('');
-    setAddStudentOpen(false);
-    setSwitcherOpen(false);
-  };
 
   return (
     <>
@@ -348,7 +333,7 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
                   </button>
                   <button
                     type="button"
-                    onClick={() => setAddStudentOpen(true)}
+                    onClick={() => { setSwitcherOpen(false); setAddStudentOpen(true); }}
                     className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#FAEDCD] px-3 py-2 text-xs font-bold text-[#2B2D26] hover:bg-[#F3DFB2] dark:bg-accent-primary dark:text-bg-main dark:hover:bg-accent-hover transition-colors"
                   >
                     <UserPlus className="h-3.5 w-3.5" />
@@ -365,51 +350,13 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
         open={addStudentOpen}
         onClose={() => setAddStudentOpen(false)}
         title="Add Profile"
+        maxWidthClass="max-w-2xl"
         subtitle="Each profile has its own schedule, check-ins, and progress."
       >
-        <form onSubmit={handleCreateStudent} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1.5">
-              Display name
-            </label>
-            <Input
-              required
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="e.g., Rohan Mehta"
-            />
-          </div>
-          {useCase === 'study' && <div>
-            <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1.5">
-              Class / Target Exam
-            </label>
-            <Input
-              value={newGrade}
-              onChange={(e) => setNewGrade(e.target.value)}
-              placeholder="e.g., Class 11 • JEE Foundation"
-            />
-          </div>}
-          <div>
-            <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1.5">
-              Email (Optional)
-            </label>
-            <Input
-              type="email"
-              value={newEmail}
-              onChange={(e) => setNewEmail(e.target.value)}
-              placeholder="student@example.com"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={() => setAddStudentOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit">
-              <Plus className="h-4 w-4" />
-              Create Profile
-            </Button>
-          </div>
-        </form>
+        <CreateProfileForm
+          onCancel={() => setAddStudentOpen(false)}
+          onCreate={(profile) => { addStudent(profile); setAddStudentOpen(false); }}
+        />
       </Modal>
 
       <Modal

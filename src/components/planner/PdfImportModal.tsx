@@ -20,7 +20,7 @@ interface PdfImportModalProps {
 }
 
 export function PdfImportModal({ open = true, onClose, onImported, inline = false }: PdfImportModalProps) {
-  const { importScheduleRows } = useScheduler();
+  const { importScheduleRows, subjectOptions } = useScheduler();
   const account = useAccount();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const keyDetails = useRef<HTMLDetailsElement>(null);
@@ -30,7 +30,8 @@ export function PdfImportModal({ open = true, onClose, onImported, inline = fals
   const [loadingMessage, setLoadingMessage] = useState('');
   const loading = Boolean(loadingMessage);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [fileName, setFileName] = useState('');
+  const [lastFile, setLastFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<'extracted' | 'manual' | null>(null);
   const [rows, setRows] = useState<{ id: string; row: ParsedScheduleRow }[]>([]);
 
   useEffect(() => () => {
@@ -38,7 +39,7 @@ export function PdfImportModal({ open = true, onClose, onImported, inline = fals
     activeRequest.current = null;
   }, []);
 
-  const step = fileName ? 'preview' : 'upload';
+  const step = preview ? 'preview' : 'upload';
   const reviewSubjects = [...new Set(rows.map(({ row }) => row.subject).filter(Boolean))];
   const hasInvalidRow = rows.some(({ row }) =>
     !isIsoCalendarDate(row.date) || !plainText(row.subject) || !plainText(row.topic));
@@ -49,7 +50,8 @@ export function PdfImportModal({ open = true, onClose, onImported, inline = fals
     setDragging(false);
     setLoadingMessage('');
     setErrorMsg(null);
-    setFileName('');
+    setLastFile(null);
+    setPreview(null);
     setRows([]);
   };
 
@@ -62,6 +64,7 @@ export function PdfImportModal({ open = true, onClose, onImported, inline = fals
     activeRequest.current?.abort();
     const request = new AbortController();
     activeRequest.current = request;
+    setLastFile(file);
     setLoadingMessage('Sending timetable to Google Gemini…');
     setErrorMsg(null);
     try {
@@ -75,7 +78,7 @@ export function PdfImportModal({ open = true, onClose, onImported, inline = fals
       });
       if (activeRequest.current !== request) return;
       setRows(extractedRows.map((row) => ({ id: crypto.randomUUID(), row })));
-      setFileName(file.name);
+      setPreview('extracted');
     } catch (error) {
       if (activeRequest.current === request) {
         if (error instanceof ScheduleImportError && error.showKeyEditor && keyDetails.current) keyDetails.current.open = true;
@@ -96,7 +99,7 @@ export function PdfImportModal({ open = true, onClose, onImported, inline = fals
 
   const addEmptyRow = () => {
     const id = crypto.randomUUID();
-    const row = { date: toIsoDate(new Date()), subject: 'Maths', topic: '', is_test: false };
+    const row = { date: toIsoDate(new Date()), subject: subjectOptions[0] ?? '', topic: '', is_test: false };
     setRows((previous) => [...previous, { id, row }]);
   };
 
@@ -104,15 +107,15 @@ export function PdfImportModal({ open = true, onClose, onImported, inline = fals
 
   const handleConfirmImport = () => {
     if (!rows.length || hasInvalidRow) return;
-    const summary = importScheduleRows(rows.map(({ row }) => row));
+    const summary = importScheduleRows(rows.map(({ row }) => row), preview === 'manual' ? 'manual' : 'pdf');
     onImported?.(summary);
     handleClose();
   };
 
-  const title = step === 'upload' ? 'Import your timetable PDF' : 'Review & Edit Extracted Schedule';
-  const subtitle = step === 'upload'
-    ? 'Upload your timetable to add study days and tests to your planner.'
-    : `${rows.length} rows from ${fileName}. Review the fields before saving.`;
+  const title = preview === 'manual' ? 'Enter timetable rows' : preview ? 'Review & Edit Extracted Schedule' : 'Import your timetable PDF';
+  const subtitle = preview === 'manual' ? 'Add the dates, subjects, and topics you want to save.'
+    : preview ? `${rows.length} rows from ${lastFile?.name}. Review the fields before saving.`
+    : 'Upload your timetable to add study days and tests to your planner.';
 
   const content = (
     <>
@@ -129,7 +132,7 @@ export function PdfImportModal({ open = true, onClose, onImported, inline = fals
               e.preventDefault();
               setDragging(false);
               const file = e.dataTransfer.files?.[0];
-              if (file) void handleFile(file);
+              if (file && !loading) void handleFile(file);
             }}
             className={cn(
               'rounded-[20px] border-2 border-dashed text-center transition-all',
@@ -164,15 +167,25 @@ export function PdfImportModal({ open = true, onClose, onImported, inline = fals
             </button>
           </div>
 
+          {loading && <Button type="button" size="sm" variant="outline" onClick={resetModal}>Cancel import</Button>}
+
           <details ref={keyDetails} className="space-y-3">
             <summary className="cursor-pointer text-sm font-semibold">Gemini API key</summary>
             <GeminiKeyEditor disabled={loading} />
           </details>
 
           {errorMsg && (
-            <div role="alert" className="flex items-start gap-2 rounded-2xl border border-[#C86D51]/40 bg-[#F8E2DA] px-4 py-3 text-xs text-[#9C4228] dark:text-danger-text dark:bg-danger-bg dark:border-border-subtle">
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-              <span className="min-w-0 whitespace-pre-wrap break-words">{errorMsg}</span>
+            <div className="space-y-2">
+              <div role="alert" className="flex items-start gap-2 rounded-2xl border border-[#C86D51]/40 bg-[#F8E2DA] px-4 py-3 text-xs text-[#9C4228] dark:text-danger-text dark:bg-danger-bg dark:border-border-subtle">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span className="min-w-0 whitespace-pre-wrap break-words">{errorMsg}</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {lastFile && <Button type="button" size="sm" variant="outline" onClick={() => void handleFile(lastFile)}>Retry file</Button>}
+                <Button type="button" size="sm" variant="ghost" onClick={() => { addEmptyRow(); setPreview('manual'); }}>
+                  Enter rows manually
+                </Button>
+              </div>
             </div>
           )}
 
@@ -189,7 +202,7 @@ export function PdfImportModal({ open = true, onClose, onImported, inline = fals
             </Button>
           </div>
 
-          {!rows.length && <p role="status" className="text-sm text-text-secondary">
+          {preview === 'extracted' && !rows.length && <p role="status" className="text-sm text-text-secondary">
             Google Gemini found no schedule rows in this file.
           </p>}
           {hasInvalidRow && <p role="status" className="text-sm text-danger-text">

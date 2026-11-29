@@ -1,3 +1,4 @@
+import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { useState } from 'react';
 import { Check, ClipboardList, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
@@ -21,6 +22,12 @@ export function ReviewTrackerView() {
     && (!filter || !subjectOptions.includes(filter) || subjectKey(filter) === subjectKey(item.subject))
     && (status === 'all' || item.status === status)
     && (!query || `${item.title} ${item.subject} ${item.date}`.toLowerCase().includes(query)));
+  const categoryOptions = [{ value: '', label: `All ${workspaceLabels.categories.toLowerCase()}` },
+    ...subjectOptions.map((value) => ({ value, label: value }))];
+  const statusOptions = [
+    { value: 'all', label: 'All statuses' }, { value: 'pending', label: 'Open' }, { value: 'graded', label: 'Complete' },
+  ];
+  const activeCategory = subjectOptions.includes(filter) ? filter : '';
   const work = useCase === 'work';
   const entryName = work ? 'deadline or review' : 'milestone';
 
@@ -57,12 +64,15 @@ export function ReviewTrackerView() {
     </Card>
     <Card className="space-y-3 p-3 sm:p-5">
       <div className="grid gap-2 sm:grid-cols-2">
-        <Select aria-label={`Filter by ${workspaceLabels.category.toLowerCase()}`} value={subjectOptions.includes(filter) ? filter : ''} onChange={(event) => setFilter(event.target.value)}>
-          <option value="">All {workspaceLabels.categories.toLowerCase()}</option>
-          {subjectOptions.map((option) => <option key={option}>{option}</option>)}
+        <FilterDropdown className="md:hidden" label={workspaceLabels.category} value={activeCategory}
+          options={categoryOptions} onChange={setFilter} />
+        <FilterDropdown className="md:hidden" label="Status" value={status} options={statusOptions} onChange={setStatus} />
+        <Select className="hidden md:block" aria-label={`Filter by ${workspaceLabels.category.toLowerCase()}`}
+          value={activeCategory} onChange={(event) => setFilter(event.target.value)}>
+          {categoryOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </Select>
-        <Select aria-label="Filter by status" value={status} onChange={(event) => setStatus(event.target.value)}>
-          <option value="all">All statuses</option><option value="pending">Open</option><option value="graded">Complete</option>
+        <Select className="hidden md:block" aria-label="Filter by status" value={status} onChange={(event) => setStatus(event.target.value)}>
+          {statusOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </Select>
       </div>
       {!shown.length && <p className="flex items-center gap-2 rounded-xl bg-bg-elevated p-4 text-sm text-text-secondary"><ClipboardList size={17} /> No entries match these filters.</p>}

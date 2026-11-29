@@ -1,3 +1,4 @@
+import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { DateOrderButton } from '@/components/ui/DateOrderButton';
 import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
 import { QuickActions } from '@/components/ui/QuickActions';
@@ -32,6 +33,13 @@ export function AttendanceView() {
 
   const [newestFirst, setNewestFirst] = useState(false);
   const [localSearch, setLocalSearch] = useState('');
+  const statusOptions = [
+    { value: 'all', label: 'All Dates' },
+    { value: 'present', label: workspaceLabels.present },
+    { value: 'absent', label: workspaceLabels.absent },
+    { value: 'holiday', label: 'Holiday' },
+    { value: 'unmarked', label: 'Unmarked' },
+  ] as const;
   const [statusFilter, setStatusFilter] = useState<AttendanceFilter>('all');
   const [quickDate, setQuickDate] = useState(toIsoDate(new Date()));
   const [quickNote, setQuickNote] = useState('');
@@ -221,24 +229,18 @@ export function AttendanceView() {
           </div>
 
           <DateOrderButton newestFirst={newestFirst} onToggle={() => setNewestFirst(!newestFirst)} />
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: 'all', label: 'All Dates' },
-                { id: 'present', label: workspaceLabels.present },
-                { id: 'absent', label: workspaceLabels.absent },
-                { id: 'holiday', label: 'Holiday' },
-                { id: 'unmarked', label: 'Unmarked' },
-              ] as const
-            ).map((pill) => (
+          <FilterDropdown className="w-full md:hidden" label="Status" value={statusFilter}
+            onChange={setStatusFilter} options={statusOptions} />
+          <div className="hidden flex-wrap md:flex items-center gap-1.5">
+            {statusOptions.map((pill) => (
               <button
-                key={pill.id}
-                aria-pressed={statusFilter === pill.id}
+                key={pill.value}
+                aria-pressed={statusFilter === pill.value}
                 type="button"
-                onClick={() => setStatusFilter(pill.id)}
+                onClick={() => setStatusFilter(pill.value)}
                 className={cn(
                   'rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all',
-                  statusFilter === pill.id
+                  statusFilter === pill.value
                     ? 'bg-[#3A422E] text-[#FEFAE0] dark:bg-accent-primary dark:text-bg-main'
                     : 'bg-[#FEFAE0] border border-[#E5DEC9] text-[#6B705C] hover:bg-[#FAEDCD] dark:bg-bg-elevated dark:border-border-subtle dark:text-text-secondary dark:hover:bg-border-subtle'
                 )}

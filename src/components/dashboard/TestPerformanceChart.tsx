@@ -1,3 +1,4 @@
+import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { useId, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { AlertTriangle, TrendingUp } from 'lucide-react';
@@ -15,12 +16,11 @@ export function TestPerformanceChart() {
   const gradient = useId();
   const target = activeStudent.targetScore ?? 85;
   const subjects = subjectOptions;
-  const subject = subjects.includes(selectedSubject) ? selectedSubject : '';
   const weakest = detectWeakestSubject(studentTests);
-  const data = studentTests.flatMap((test) => {
+  const graded = studentTests.flatMap((test) => {
     const { status, marksObtained, maxMarks } = test;
-    if (status !== 'graded' || typeof marksObtained !== 'number' || !Number.isFinite(marksObtained) || !maxMarks || maxMarks < 0 ||
-      (subject && subjectKey(test.subject) !== subjectKey(subject))) return [];
+    if (status !== 'graded' || typeof marksObtained !== 'number' || !Number.isFinite(marksObtained) ||
+      maxMarks === null || !Number.isFinite(maxMarks) || maxMarks <= 0) return [];
     return [{
       title: test.title,
       subject: test.subject,
@@ -29,31 +29,38 @@ export function TestPerformanceChart() {
       maxMarks,
       percent: Number((marksObtained / maxMarks * 100).toFixed(1)),
     }];
-  }).slice(-7);
+  });
+  const subject = graded.length && subjects.includes(selectedSubject) ? selectedSubject : '';
+  const data = (subject ? graded.filter((test) => subjectKey(test.subject) === subjectKey(subject)) : graded).slice(-7);
 
   return (
-    <Card className="flex h-full min-w-0 flex-1 flex-col gap-4 p-5">
+    <Card className="flex h-full min-w-0 flex-1 flex-col gap-3 p-3.5 sm:gap-4 sm:p-5">
       <header className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="grid h-9 w-9 place-items-center rounded-xl bg-success-bg text-success-text">
+            <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-success-bg text-success-text">
               <TrendingUp className="h-4 w-4" />
             </div>
             <div>
               <h2 className="text-base font-bold">Recent Test Performance</h2>
-              <p className="text-xs text-text-secondary">Latest seven graded tests</p>
+              <p className="text-xs text-text-secondary">Latest 7 graded tests</p>
             </div>
           </div>
           <Button size="sm" variant="outline" onClick={() => setActiveView('tests')}>Log Scores</Button>
         </div>
-        <div className="flex flex-wrap gap-1.5" aria-label="Filter test scores by subject" role="group">
-          {['', ...subjects].map((item) => (
-            <Button key={item} size="sm" variant={item === subject ? 'primary' : 'outline'}
-              aria-pressed={item === subject} onClick={() => setSubject(item)}>
-              {item || 'All'}
-            </Button>
-          ))}
-        </div>
+        {graded.length > 0 && subjects.length > 0 && <>
+          <FilterDropdown className="md:hidden" label="Subject"
+            value={subject} onChange={setSubject}
+            options={['', ...subjects].map((item) => ({ value: item, label: item || 'All subjects' }))} />
+          <div className="hidden flex-wrap gap-1.5 md:flex" aria-label="Filter test scores by subject" role="group">
+            {['', ...subjects].map((item) => (
+              <Button key={item} size="sm" variant={item === subject ? 'primary' : 'outline'}
+                aria-pressed={item === subject} onClick={() => setSubject(item)}>
+                {item || 'All'}
+              </Button>
+            ))}
+          </div>
+        </>}
       </header>
       {weakest && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-holiday-bg px-3 py-2 text-xs text-holiday-text">
@@ -64,14 +71,14 @@ export function TestPerformanceChart() {
           <Button size="sm" variant="ghost" onClick={() => setSubject(subjects.find((item) => subjectKey(item) === subjectKey(weakest.subject)) ?? '')} disabled={!subjects.some((item) => subjectKey(item) === subjectKey(weakest.subject))}>Filter {weakest.subject}</Button>
         </div>
       )}
-      <div className="flex min-h-[205px] flex-1 flex-col" aria-label={`Test performance chart. Target ${target}%`}>
-        {data.length === 0 ? (
-          <p className="grid min-h-[205px] flex-1 place-items-center rounded-xl border border-dashed border-border-subtle bg-bg-elevated p-4 text-center text-sm text-text-secondary">
-            No graded tests {subject ? `for ${subject}` : ''} yet.
-          </p>
-        ) : (
-          <ResponsiveContainer width="100%" height={205} minWidth={0} debounce={80}>
-            <AreaChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 4 }}>
+      {data.length === 0 ? (
+        <p className="rounded-xl bg-bg-elevated px-3 py-4 text-sm text-text-secondary">
+          {subject ? `No graded tests for ${subject} yet.` : 'Log a test score to start tracking your progress.'}
+        </p>
+      ) : (
+        <div role="group" className="min-w-0" aria-label={`Test performance chart. Target ${target}%`}>
+          <ResponsiveContainer width="100%" height={184} minWidth={0} debounce={80}>
+            <AreaChart data={data} accessibilityLayer margin={{ top: 9, right: 12, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
                   <stop offset="0%" stopColor="var(--accent-primary)" stopOpacity={0.38} />
@@ -79,8 +86,8 @@ export function TestPerformanceChart() {
                 </linearGradient>
               </defs>
               <CartesianGrid vertical={false} stroke="var(--border-subtle)" />
-              <XAxis dataKey="date" stroke="var(--text-secondary)" fontSize={11} tickLine={false} axisLine={false} />
-              <YAxis domain={[0, 100]} width={42} stroke="var(--text-secondary)" fontSize={11} tickFormatter={(value) => `${value}%`} tickLine={false} axisLine={false} />
+              <XAxis dataKey="date" interval="preserveStartEnd" minTickGap={14} stroke="var(--text-secondary)" fontSize={11} tickLine={false} axisLine={false} />
+              <YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} width={34} stroke="var(--text-secondary)" fontSize={11} tickFormatter={(value) => `${value}%`} tickLine={false} axisLine={false} />
               <Tooltip content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;
                 const test = payload[0].payload as (typeof data)[number];
@@ -97,9 +104,9 @@ export function TestPerformanceChart() {
                 fill={`url(#${gradient})`} dot={{ r: 3, fill: 'var(--accent-primary)' }} isAnimationActive={false} />
             </AreaChart>
           </ResponsiveContainer>
-        )}
-      </div>
-      <p className="flex items-center gap-2 text-xs text-text-secondary"><span className="w-5 border-t border-dashed border-text-secondary" /> Target {target}%</p>
+        </div>
+      )}
+      {data.length > 0 && <p className="flex items-center gap-2 text-xs text-text-secondary"><span className="w-5 border-t border-dashed border-text-secondary" /> Target {target}%</p>}
     </Card>
   );
 }

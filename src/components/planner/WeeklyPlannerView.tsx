@@ -1,3 +1,4 @@
+import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { useMemo, useState } from 'react';
 import {
   CalendarRange,
@@ -16,6 +17,7 @@ import {
 } from '@/utils/dateUtils';
 import { subjectKey } from '@/services/subjectCategories';
 import { cn } from '@/utils/cn';
+import { WeekDayPicker } from './WeekDayPicker';
 
 interface WeeklyPlannerModalProps {
   open: boolean;
@@ -25,11 +27,12 @@ interface WeeklyPlannerModalProps {
 export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
   const { studentStudyDays, toggleTaskStatus, setActiveView, today: todayIso, subjectOptions, subjectStyle, workspaceLabels } = useScheduler();
 
-  const [selected, setSelectedSubject] = useState(() => subjectOptions[0] ?? '');
+  const [selected, setSelectedSubject] = useState('');
   const selectedSubject = subjectOptions.includes(selected) ? selected : '';
   const subjects = ['', ...subjectOptions];
   const selectedLabel = selectedSubject || `All ${workspaceLabels.categories.toLowerCase()}`;
   const [weekOffset, setWeekOffset] = useState(0);
+  const [daySelection, setDaySelection] = useState('');
 
   const weekDates = useMemo(() => {
     const anchor = addDays(new Date(`${todayIso}T00:00:00`), weekOffset * 7);
@@ -48,6 +51,8 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
       ),
     }));
   }, [weekDates, studentStudyDays, selectedSubject, todayIso]);
+
+  const selectedDate = weekDates.includes(daySelection) ? daySelection : weekOffset === 0 ? todayIso : weekDates[0];
 
   const weekSummary = useMemo(() => {
     const all = weekColumns.flatMap((c) => c.items);
@@ -73,16 +78,17 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setWeekOffset((w) => w - 1)}
+            aria-label="Previous week"
+            onClick={() => { setDaySelection(''); setWeekOffset((w) => w - 1); }}
           >
             <ChevronLeft className="h-4 w-4" />
-            Prev Week
+            <span className="hidden sm:inline">Prev Week</span>
           </Button>
           <Button
             type="button"
             variant={weekOffset === 0 ? 'primary' : 'outline'}
             size="sm"
-            onClick={() => setWeekOffset(0)}
+            onClick={() => { setDaySelection(''); setWeekOffset(0); }}
           >
             This Week
           </Button>
@@ -90,9 +96,10 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setWeekOffset((w) => w + 1)}
+            aria-label="Next week"
+            onClick={() => { setDaySelection(''); setWeekOffset((w) => w + 1); }}
           >
-            Next Week
+            <span className="hidden sm:inline">Next Week</span>
             <ChevronRight className="h-4 w-4" />
           </Button>
         </div>
@@ -129,7 +136,10 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-[#EDE6D0] dark:border-border-subtle pt-3">
+        {subjectOptions.length > 0 && <FilterDropdown className="xl:hidden" label={workspaceLabels.category}
+          value={selectedSubject} onChange={setSelectedSubject}
+          options={subjects.map((subj) => ({ value: subj, label: subj || `All ${workspaceLabels.categories.toLowerCase()}` }))} />}
+        <div className="hidden flex-wrap items-center gap-1.5 xl:flex border-t border-[#EDE6D0] dark:border-border-subtle pt-3">
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B705C] dark:text-text-secondary mr-1">
             {workspaceLabels.category}
           </span>
@@ -155,14 +165,15 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
         </div>
       </Card>
 
-      {/* Seven-day schedule */}
-      <div role="region" aria-label="Weekly planner days" tabIndex={0}
-        className="grid min-w-0 grid-cols-[repeat(7,minmax(8rem,1fr))] gap-3.5 overflow-x-auto overscroll-x-contain pb-2 focus-visible:outline-accent-primary">
+      <WeekDayPicker days={weekColumns} selectedDate={selectedDate} onSelect={setDaySelection} />
+      <div role="region" aria-label="Weekly planner days"
+        className="grid min-w-0 gap-3.5 xl:grid-cols-[repeat(7,minmax(8rem,1fr))] xl:overflow-x-auto xl:pb-2">
         {weekColumns.map((col) => (
           <Card
             key={col.iso}
             className={cn(
-              'p-3.5 min-w-0 flex flex-col justify-between min-h-[220px]',
+              'p-3.5 min-w-0 flex-col xl:flex xl:min-h-[220px]',
+              col.iso === selectedDate ? 'flex' : 'hidden',
               col.isToday
                 ? 'border-[#D4A373] bg-[#FAEDCD]/40 dark:border-accent-primary dark:bg-bg-elevated'
                 : 'bg-white dark:bg-bg-card'
@@ -193,7 +204,7 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
               </div>
 
               {col.items.length === 0 ? (
-                <div className="flex h-28 items-center justify-center rounded-2xl border border-dashed border-[#E5DEC9] bg-[#FEFAE0]/45 dark:border-border-subtle dark:bg-bg-main/50 px-2 text-center text-[11px] text-[#6B705C] dark:text-text-secondary">
+                <div className="flex min-h-14 items-center justify-center xl:min-h-28 rounded-2xl border border-dashed border-[#E5DEC9] bg-[#FEFAE0]/45 dark:border-border-subtle dark:bg-bg-main/50 px-2 text-center text-[11px] text-[#6B705C] dark:text-text-secondary">
                   {selectedSubject ? `No ${selectedSubject} scheduled` : 'No sessions scheduled'}
                 </div>
               ) : (
@@ -218,7 +229,7 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
                       <div className="flex flex-wrap items-center justify-between gap-1">
                         <span
                           className={cn(
-                            'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold',
+                            'inline-flex items-center min-w-0 gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold',
                             subjStyle.bg,
                             subjStyle.text
                           )}
@@ -227,15 +238,15 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
                             className="h-1.5 w-1.5 rounded-full"
                             style={{ backgroundColor: subjStyle.dot }}
                           />
-                          {item.subject || 'Uncategorized'}
+                          <span className="min-w-0 break-words">{item.subject || 'Uncategorized'}</span>
                         </span>
 
                         <button
                           type="button"
                           onClick={() => toggleTaskStatus(item.id, item.status === 'completed' ? 'incomplete' : 'completed')}
-                          title={`Mark ${item.status === 'completed' ? 'incomplete' : 'complete'}`}
+                          aria-label={`Mark ${item.topic} ${item.status === 'completed' ? 'incomplete' : 'complete'}`}
                           className={cn(
-                            'flex size-11 lg:size-8 shrink-0 items-center justify-center rounded-full border',
+                            'flex size-11 xl:size-8 shrink-0 items-center justify-center rounded-full border',
                             item.status === 'completed'
                               ? 'border-[#5F6B4E] bg-[#3A422E] text-[#FEFAE0] dark:border-success-text dark:bg-success-bg dark:text-success-text'
                               : 'border-[#C86D51] bg-[#C86D51] text-[#FEFAE0] dark:border-danger-text dark:bg-danger-bg dark:text-danger-text'
@@ -246,7 +257,7 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
                         </button>
                       </div>
 
-                      <p className="text-xs font-semibold text-[#2B2D26] dark:text-text-primary leading-snug">
+                      <p className="break-words text-sm font-semibold leading-snug xl:text-xs">
                         {item.topic}
                       </p>
 

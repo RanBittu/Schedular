@@ -1,3 +1,4 @@
+import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, RefreshCw } from 'lucide-react';
 import { SignOutButton } from '@/components/auth/SignOutButton';
@@ -155,6 +156,14 @@ function FeedbackList({ client }: { client: NonNullable<typeof supabase> }) {
     if (cursor === undefined) { setItems([]); setMore(false); }
   };
 
+  const filterOptions = [
+    { value: 'all', label: 'All feedback' }, { value: 'open', label: 'Open' }, { value: 'implemented', label: 'Implemented' },
+  ];
+  const changeFilter = (value: string) => {
+    setFilter(value);
+    loadPage();
+  };
+
   const changeStatus = async (item: Feedback) => {
     setSaving(item.id);
     setError('');
@@ -178,10 +187,12 @@ function FeedbackList({ client }: { client: NonNullable<typeof supabase> }) {
     <section aria-labelledby="inbox-heading" className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h1 id="inbox-heading" className="text-3xl font-extrabold">Feedback inbox</h1>
-        <div className="flex flex-wrap gap-2">
-          <Select aria-label="Feedback status" className="w-auto" value={filter} disabled={saving !== undefined}
-            onChange={(event) => { setFilter(event.target.value); loadPage(); }}>
-            <option value="all">All feedback</option><option value="open">Open</option><option value="implemented">Implemented</option>
+        <div className="flex w-full flex-wrap gap-2 md:w-auto">
+          <FilterDropdown className="flex-1 md:hidden" label="Status" value={filter} options={filterOptions}
+            disabled={saving !== undefined} onChange={changeFilter} />
+          <Select aria-label="Feedback status" className="hidden w-auto md:block" value={filter} disabled={saving !== undefined}
+            onChange={(event) => changeFilter(event.target.value)}>
+            {filterOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </Select>
           <Button variant="outline" disabled={loading || saving !== undefined} onClick={() => loadPage()}><RefreshCw size={16} />Refresh</Button>
         </div>

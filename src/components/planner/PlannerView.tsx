@@ -1,3 +1,4 @@
+import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { DateOrderButton } from '@/components/ui/DateOrderButton';
 import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
 import { QuickActions } from '@/components/ui/QuickActions';
@@ -199,7 +200,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
             <button type="button" onClick={() => moveDate(1)} className="rounded-full p-2 text-[#6B705C] hover:bg-[#E9EDC9] dark:text-text-secondary dark:hover:bg-border-subtle" aria-label="Next day"><ChevronRight className="h-4 w-4" /></button>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" variant={allDates ? 'secondary' : 'outline'}
+            <Button type="button" size="sm" className="hidden md:inline-flex" variant={allDates ? 'secondary' : 'outline'}
               aria-pressed={allDates} onClick={() => setAllDates(!allDates)}>All dates</Button>
             {allDates && <DateOrderButton newestFirst={newestFirst} onToggle={() => setNewestFirst(!newestFirst)} />}
           </div>
@@ -215,8 +216,19 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
 
         </div>
 
-        {/* Subject Filter Pills */}
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-[#EDE6D0] dark:border-border-subtle pt-3">
+        <div className="grid gap-2 md:hidden">
+          <FilterDropdown label="Dates" value={allDates ? 'all' : 'selected'}
+            onChange={(value) => setAllDates(value === 'all')}
+            options={[{ value: 'selected', label: 'Selected date' }, { value: 'all', label: 'All dates' }]} />
+          <FilterDropdown label={workspaceLabels.category} value={subjectFilter} onChange={setSubjectFilter}
+            options={subjects.map((subj) => ({ value: subj, label: subj || `All ${workspaceLabels.categories.toLowerCase()}` }))} />
+          <FilterDropdown label="Status" value={sessionFilter} onChange={setSessionFilter}
+            options={[
+              { value: 'all', label: 'All sessions' }, { value: 'completed', label: 'Completed' },
+              { value: 'pending', label: 'Pending' }, { value: 'incomplete', label: 'Incomplete' },
+            ]} />
+        </div>
+        <div className="hidden flex-wrap md:flex items-center gap-1.5 border-t border-[#EDE6D0] dark:border-border-subtle pt-3">
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B705C] dark:text-text-secondary mr-1">
             {workspaceLabels.category}
           </span>

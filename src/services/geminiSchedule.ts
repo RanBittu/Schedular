@@ -1,8 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ParsedScheduleRow } from '@/types/scheduler';
-import { geminiMediaTypes, geminiModelHeader, geminiModels, geminiPayload, maxFileBytes, requestGemini } from '../../supabase/functions/_shared/gemini';
+import { geminiMediaTypes, geminiModelHeader, geminiModels, geminiPayload, geminiTimeoutCode, geminiTimeoutMs, maxFileBytes, requestGemini, uploadTimeoutCode } from '../../supabase/functions/_shared/gemini';
 
-const maxAttempts = 3;
+const maxAttempts = 2;
 const initialDelayMs = 1500;
 
 export class ScheduleImportError extends Error {
@@ -30,8 +30,13 @@ async function responseError(response: Response, personalKey?: string) {
   const message = [data?.error?.message, data?.error, data?.message]
     .find((value) => typeof value === 'string' && value.length);
   const showKeyEditor = data?.code === 'SCHEDULER_KEY_REQUIRED' || data?.code === 'SCHEDULER_IMPORT_LIMIT' || data?.code === 'SCHEDULER_IMPORT_UNAVAILABLE';
+  const timedOut = data?.code === geminiTimeoutCode || response.status === 408 || response.status === 504;
   const sanitized = personalKey ? message?.replaceAll(personalKey, '[redacted]') : message;
-  return { error: new ScheduleImportError(sanitized ?? `Timetable import returned HTTP ${response.status}.`, showKeyEditor), stop: showKeyEditor };
+  return {
+    error: new ScheduleImportError(sanitized ?? `Timetable import returned HTTP ${response.status}.`, showKeyEditor),
+    stop: showKeyEditor || data?.code === uploadTimeoutCode,
+    timedOut,
+  };
 }
 
 function waitForRetry(ms: number, signal: AbortSignal) {
@@ -56,40 +61,49 @@ async function requestWithRetry(
   personalKey?: string,
 ) {
   let lastError: Error | undefined;
-
+  let timedOut = false;
   for (const [index, model] of geminiModels.entries()) {
-    if (index) onProgress?.(`Trying ${model}…`);
+    signal.throwIfAborted();
+    if (index) onProgress?.('Trying a backup Gemini model…');
+    const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(geminiTimeoutMs + 10_000)]);
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      signal.throwIfAborted();
-      const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(95_000)]);
-      const response = await send(model, requestSignal).catch((error: unknown) => {
+      try {
+        const response = await send(model, requestSignal);
+        if (response.ok) return await parseSchedule(response);
+        const failure = await responseError(response, personalKey);
+        requestSignal.throwIfAborted();
+        if (failure.stop) throw failure.error;
+        lastError = failure.error;
+
+        if (failure.timedOut) {
+          timedOut = true;
+          break;
+        }
+        if ([404, 429, 502].includes(response.status)) break;
+        if (response.status !== 503) throw failure.error;
+        if (attempt < maxAttempts) {
+          onProgress?.('Gemini is busy. Retrying…');
+          await waitForRetry(initialDelayMs, requestSignal);
+        }
+      } catch (error) {
         signal.throwIfAborted();
-        if (requestSignal.aborted) throw new Error('The import took too long. Try again with a smaller PDF or screenshot.');
-        if (!(error instanceof TypeError)) throw error;
-        const destination = personalKey ? 'Google Gemini' : 'the Scheduler import service';
-        const nextStep = personalKey ? 'Check your connection and browser permissions for Google Gemini.'
-          : 'Check your connection or enter a personal Gemini key to connect directly to Google.';
-        throw new ScheduleImportError(`Could not reach ${destination}. ${nextStep}`, !personalKey);
-      });
-      if (response.ok) return response;
-      const { error, stop } = await responseError(response, personalKey);
-      if (stop) throw error;
-      if (response.status === 404) { lastError = error; break; }
-      if (response.status !== 503 && response.status !== 429) throw error;
-      lastError = error;
-      const willRetry = attempt < maxAttempts;
-      const hasNextModel = index + 1 < geminiModels.length;
-      if (willRetry || hasNextModel) {
-        const reason = response.status === 503 ? 'Gemini server busy' : 'Gemini rate limit reached';
-        onProgress?.(willRetry
-          ? `${reason}, retrying (attempt ${attempt + 1}/${maxAttempts})…`
-          : `${reason}. Waiting to try ${geminiModels[index + 1]}…`);
-        await waitForRetry(initialDelayMs * 2 ** (attempt - 1), signal);
+        if (requestSignal.aborted) {
+          timedOut = true;
+          break;
+        }
+        if (error instanceof TypeError) {
+          const destination = personalKey ? 'Google Gemini' : 'the Scheduler import service';
+          const nextStep = personalKey ? 'Check your connection and browser permissions for Google Gemini.'
+            : 'Check your connection or enter a personal Gemini key to connect directly to Google.';
+          throw new ScheduleImportError(`Could not reach ${destination}. ${nextStep}`, !personalKey);
+        }
+        throw error;
       }
     }
   }
 
-  throw lastError ?? new Error('Gemini could not process the timetable.');
+  if (timedOut) throw new ScheduleImportError('Gemini timed out while reading this timetable. Retry the file, upload fewer pages, or enter the schedule manually.');
+  throw lastError ?? new ScheduleImportError('Gemini could not process the timetable.');
 }
 
 function isScheduleRow(value: unknown): value is ParsedScheduleRow {
@@ -125,10 +139,11 @@ export async function extractSchedule(file: File, {
   const key = apiKey?.trim();
   if (key) {
     const body = geminiPayload(await file.arrayBuffer(), mimeType);
-    return parseSchedule(await requestWithRetry((model, requestSignal) => requestGemini(model, key, body, requestSignal), signal, onProgress, key));
+    return requestWithRetry((model, requestSignal) =>
+      requestGemini(model, key, body, requestSignal), signal, onProgress, key);
   }
 
-  const response = await requestWithRetry(async (model, requestSignal) => {
+  return requestWithRetry(async (model, requestSignal) => {
     const headers = { 'Content-Type': mimeType, [geminiModelHeader]: model };
     if (import.meta.env.DEV) {
       return fetch('/api/schedule-import', { method: 'POST', headers, body: file, signal: requestSignal });
@@ -143,5 +158,4 @@ export async function extractSchedule(file: File, {
     // The Functions client consumes JSON responses when it returns the parsed data.
     return Response.json(data, { status: response?.status ?? 200 });
   }, signal, onProgress);
-  return parseSchedule(response);
 }

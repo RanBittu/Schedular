@@ -1,11 +1,13 @@
+import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { useMemo, useState } from 'react';
 import { CalendarDays, Check, Clock, Palmtree, X as XIcon } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
-import { Card } from '@/components/ui/Primitives';
-import { getShortDayName, getWeekDates, toIsoDate } from '@/utils/dateUtils';
+import { Button, Card } from '@/components/ui/Primitives';
+import { formatShortDate, getDayName, getShortDayName, getWeekDates } from '@/utils/dateUtils';
 import { subjectKey } from '@/services/subjectCategories';
 import { TaskCompletionStatus } from '@/types/scheduler';
 import { cn } from '@/utils/cn';
+import { WeekDayPicker } from '@/components/planner/WeekDayPicker';
 
 const NEXT_STATUS: Record<TaskCompletionStatus, TaskCompletionStatus> = {
   pending: 'completed',
@@ -19,60 +21,47 @@ interface WeeklyCalendarStripProps {
 }
 
 export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStripProps) {
-  const { studentStudyDays, studentAttendance, toggleTaskStatus, subjectOptions, subjectStyle, workspaceLabels, useCase } = useScheduler();
-  const todayIso = toIsoDate(new Date());
-
-  const [selected, setSelectedSubject] = useState(() => subjectOptions[0] ?? '');
+  const { studentStudyDays, today: todayIso, toggleTaskStatus, subjectOptions, subjectStyle, workspaceLabels, useCase } = useScheduler();
+  const [selected, setSelectedSubject] = useState('');
+  const [daySelection, setDaySelection] = useState('');
   const selectedSubject = subjectOptions.includes(selected) ? selected : '';
   const subjects = ['', ...subjectOptions];
-  const selectedLabel = selectedSubject || `All ${workspaceLabels.categories.toLowerCase()}`;
-
-  const attendanceByDate = useMemo(
-    () => new Map(studentAttendance.map((a) => [a.date, a.status])),
-    [studentAttendance]
-  );
+  const allCategories = `All ${workspaceLabels.categories.toLowerCase()}`;
 
   const weekDays = useMemo(() => {
-    const dates = getWeekDates(new Date());
+    const dates = getWeekDates(new Date(`${todayIso}T00:00:00`));
     return dates.map((iso) => ({
       iso,
       shortDay: getShortDayName(iso),
       dayNum: iso.slice(8, 10),
       isToday: iso === todayIso,
-      attendance: attendanceByDate.get(iso) ?? null,
       items: studentStudyDays.filter(
         (d) => d.date === iso && (!selectedSubject || subjectKey(d.subject) === subjectKey(selectedSubject))
       ),
     }));
-  }, [studentStudyDays, attendanceByDate, todayIso, selectedSubject]);
+  }, [studentStudyDays, todayIso, selectedSubject]);
+
+  const selectedDate = weekDays.some(({ iso }) => iso === daySelection) ? daySelection : todayIso;
 
   return (
-    <Card className="p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#E9EDC9] text-[#3A422E] dark:bg-success-bg dark:text-accent-secondary">
-            <CalendarDays className="h-4 w-4" />
+    <Card className="min-w-0 space-y-3 p-3.5 sm:p-5">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-success-bg text-success-text">
+            <CalendarDays className="size-4" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-[#2B2D26] dark:text-text-primary">
-              {useCase === 'study' ? 'Weekly Study Plan' : 'Weekly Schedule'}
-            </h2>
-            <p className="text-xs text-[#6B705C] dark:text-text-secondary">
-              Viewing {selectedLabel} — click any dot to cycle Completed / Incomplete / Holiday
-            </p>
+            <h2 className="text-base font-bold">{useCase === 'study' ? 'Weekly Study Plan' : 'Weekly Schedule'}</h2>
+            <p className="text-xs text-text-secondary">{formatShortDate(weekDays[0].iso)} – {formatShortDate(weekDays[6].iso)}</p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onOpenWeeklyPlanner}
-          className="rounded-full border border-[#E5DEC9] px-3 py-1 text-xs font-semibold text-[#2B2D26] hover:bg-[#FAEDCD]/70 dark:border-border-subtle dark:text-text-primary dark:hover:bg-bg-elevated transition-colors"
-        >
-          Open Weekly Planner
-        </button>
-      </div>
+        <Button type="button" size="sm" variant="outline" onClick={onOpenWeeklyPlanner}>Open Weekly Planner</Button>
+      </header>
 
-      {/* Single-Subject Filter Pills */}
-      <div className="mb-4 flex flex-wrap items-center gap-1.5">
+      {subjectOptions.length > 0 && <FilterDropdown className="xl:hidden" label={workspaceLabels.category}
+          value={selectedSubject} onChange={setSelectedSubject}
+          options={subjects.map((subj) => ({ value: subj, label: subj || allCategories }))} />}
+      <div className="hidden flex-wrap items-center gap-1.5 xl:flex" role="group" aria-label="Filter weekly schedule">
         {subjects.map((subj) => (
           <button
             key={subj}
@@ -86,18 +75,20 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
                 : 'bg-[#F6F1DF] text-[#6B705C] hover:bg-[#E9EDC9] hover:text-[#2B2D26] dark:bg-bg-elevated dark:text-text-secondary dark:hover:bg-border-subtle dark:hover:text-text-primary'
             )}
           >
-            {subj || 'All'}
+            {subj || allCategories}
           </button>
         ))}
       </div>
 
-      <div role="region" aria-label="Weekly schedule days" tabIndex={0}
-        className="grid min-w-0 grid-cols-[repeat(7,minmax(7rem,1fr))] gap-2.5 overflow-x-auto overscroll-x-contain pb-2 focus-visible:outline-accent-primary">
+      <WeekDayPicker days={weekDays} selectedDate={selectedDate} onSelect={setDaySelection} />
+      <div role="region" aria-label="Weekly schedule days"
+        className="grid min-w-0 gap-2.5 xl:grid-cols-[repeat(7,minmax(6.5rem,1fr))] xl:overflow-x-auto xl:pb-2">
         {weekDays.map((slot) => (
           <div
             key={slot.iso}
             className={cn(
-              'flex flex-col justify-between rounded-2xl border p-3 transition-all min-h-[138px]',
+              'min-w-0 flex-col rounded-2xl border p-3 transition-all xl:flex xl:min-h-[138px]',
+              slot.iso === selectedDate ? 'flex' : 'hidden',
               slot.isToday
                 ? 'border-[#D4A373] bg-[#FAEDCD]/55 dark:border-accent-secondary dark:bg-[var(--accent-secondary-tint)] shadow-soft'
                 : 'border-[#EDE6D0] bg-[#FEFAE0]/45 hover:bg-white dark:border-border-subtle dark:bg-bg-main/60 dark:hover:bg-bg-elevated/70'
@@ -105,12 +96,13 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
           >
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-baseline gap-1.5">
-                <span className="text-[11px] font-bold uppercase text-[#6B705C] dark:text-text-secondary">
+                <span className="text-sm font-bold xl:hidden">{getDayName(slot.iso)}, {formatShortDate(slot.iso)}</span>
+                <span className="hidden text-[11px] font-bold uppercase xl:inline text-[#6B705C] dark:text-text-secondary">
                   {slot.shortDay}
                 </span>
                 <span
                   className={cn(
-                    'text-sm font-extrabold',
+                    'hidden text-sm font-extrabold xl:inline',
                     slot.isToday
                       ? 'text-[#7D552D] dark:text-accent-secondary'
                       : 'text-[#2B2D26] dark:text-text-primary'
@@ -128,7 +120,7 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
             </div>
 
             {slot.items.length > 0 ? (
-              <div className="space-y-2 max-h-48 overflow-y-auto pr-0.5">
+              <div className="space-y-2 xl:max-h-48 xl:overflow-y-auto xl:pr-0.5">
                 {slot.items.map((item) => {
                   const badgeStyle = subjectStyle(item.subject);
                   return (
@@ -140,7 +132,7 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
                         <div className="flex items-center gap-1 flex-wrap min-w-0">
                           <span
                             className={cn(
-                              'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold truncate',
+                              'inline-flex items-center min-w-0 gap-1 rounded-full px-1.5 py-0.5 text-xs font-bold xl:text-[10px]',
                               badgeStyle.bg,
                               badgeStyle.text
                             )}
@@ -149,7 +141,7 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
                               className="h-1.5 w-1.5 shrink-0 rounded-full"
                               style={{ backgroundColor: badgeStyle.dot }}
                             />
-                            {item.subject || 'Uncategorized'}
+                            <span className="min-w-0 break-words">{item.subject || 'Uncategorized'}</span>
                           </span>
                           {item.isTest && (
                             <span className="rounded-full bg-[#D4A373]/30 px-1.5 py-0.5 text-[9px] font-bold text-[#7D552D] dark:text-holiday-text dark:bg-[var(--accent-primary-tint)]">
@@ -163,9 +155,10 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
                           onClick={() =>
                             toggleTaskStatus(item.id, NEXT_STATUS[item.status])
                           }
+                          aria-label={`${item.topic}: ${item.status}. Change to ${NEXT_STATUS[item.status]}`}
                           title={`Status: ${item.status} (click to cycle)`}
                           className={cn(
-                            'flex size-8 shrink-0 items-center justify-center rounded-full border',
+                            'flex size-11 shrink-0 xl:size-8 items-center justify-center rounded-full border',
                             item.status === 'completed' &&
                               'border-[#5F6B4E] bg-[#CCD5AE] text-[#2B2D26] dark:border-success-text/50 dark:bg-success-bg dark:text-success-text',
                             item.status === 'incomplete' &&
@@ -183,7 +176,7 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
                         </button>
                       </div>
 
-                      <p className="text-[11px] font-semibold text-[#2B2D26] dark:text-text-primary line-clamp-2 leading-snug">
+                      <p className="break-words text-sm font-semibold leading-snug xl:line-clamp-2 xl:text-[11px]">
                         {item.topic}
                       </p>
                     </div>
@@ -191,9 +184,9 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
                 })}
               </div>
             ) : (
-              <div className="mt-4 flex flex-col items-start justify-end">
+              <div className="mt-1 flex flex-col items-start justify-end xl:mt-auto">
                 <span className="rounded-full bg-[#F3EFE0] dark:bg-bg-elevated px-2 py-0.5 text-[10px] font-medium text-[#6B705C] dark:text-text-secondary">
-                  Rest / Revision
+                  {selectedSubject ? `No ${selectedSubject} scheduled` : 'No sessions scheduled'}
                 </span>
               </div>
             )}
