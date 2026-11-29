@@ -17,10 +17,6 @@ function isPublicSupabaseKey(key: string) {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
-  const allowed = ['VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY'];
-  if (Object.keys(env).some((name) => !allowed.includes(name))) {
-    throw new Error('Only VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY may be exposed to the browser.');
-  }
   const url = env.VITE_SUPABASE_URL?.trim();
   const key = env.VITE_SUPABASE_ANON_KEY?.trim();
   if (process.env.NETLIFY === 'true' && process.env.CONTEXT === 'production' && (!url || !key)) {
@@ -42,7 +38,12 @@ export default defineConfig(({ mode }) => {
     }
   }
   return {
-    envPrefix: allowed,
+    // Vite's default and custom prefixes match any name that starts with them.
+    envPrefix: [],
+    define: {
+      'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(url ?? ''),
+      'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(key ?? ''),
+    },
     plugins: [
       react(),
       {
