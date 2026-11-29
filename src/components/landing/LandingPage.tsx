@@ -128,8 +128,10 @@ export function LandingPage({ signedIn, local }: { signedIn: boolean; local: boo
         <nav aria-label="Main navigation"><a href="#features">Features</a><a href="#use-cases">Use Cases</a><a href="#how-it-works">How It Works</a></nav>
         <div className="lp-nav-actions">
           <button type="button" className="lp-theme" onClick={toggleTheme} aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}>{isDark ? <Sun size={19} /> : <Moon size={19} />}</button>
-          {!signedIn && !local && <a className="lp-login" href="/login">Log In</a>}
-          <a className="lp-button lp-button-primary" href={start}>{signedIn || local ? 'Launch App' : 'Get Started'}<ArrowUpRight size={16} /></a>
+          <div className="lp-entry-actions">
+            {!signedIn && !local && <a className="lp-login" href="/login">Log In</a>}
+            <a className="lp-button lp-button-primary" href={start}>{signedIn || local ? 'Launch App' : 'Get Started'}<ArrowUpRight size={16} /></a>
+          </div>
         </div>
       </header>
 
