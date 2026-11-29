@@ -21,6 +21,9 @@ export default defineConfig(({ mode }) => {
   }
   const url = env.VITE_SUPABASE_URL?.trim();
   const key = env.VITE_SUPABASE_ANON_KEY?.trim();
+  if (process.env.NETLIFY === 'true' && process.env.CONTEXT === 'production' && (!url || !key)) {
+    throw new Error('Production requires VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to enable sign-in.');
+  }
   if (url || key) {
     if (!url || !key || !isPublicSupabaseKey(key)) {
       throw new Error('Set the Supabase URL and a browser-safe anon or publishable key together.');

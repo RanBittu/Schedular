@@ -29,7 +29,13 @@ If you use cloud AI providers other than Gemini, run `supabase functions deploy 
 
 - For Google login, enable **Google** in Supabase and enter the Google OAuth web client ID and secret there. In Google Cloud, add the Supabase callback URL shown by the Google provider configuration, usually `https://PROJECT-REF.supabase.co/auth/v1/callback`, as an **Authorized redirect URI**. Add your live site origin as an **Authorized JavaScript origin**. If your Google consent screen is in testing, add the people who will sign in as test users. [Supabase Google sign-in](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
 
-## Build and update your existing Netlify site
+## Deploy from GitHub to Netlify
+
+The live Scheduler site builds from the `main` branch of `RanBittu/Schedular`. Netlify runs `npm run build` and publishes `dist/` using [netlify.toml](netlify.toml). Its production context sets the public Supabase project URL and browser publishable key, so a push to `main` builds with sign-in enabled. Update those two values in `netlify.toml` if the production project changes.
+
+Hosted production builds stop if either value is missing. To deploy a copy with a different Supabase project, update the production values for that site. Keep service-role keys and other server credentials in Supabase secrets.
+
+## Build locally and upload to Netlify manually
 
 1. Set these values in `.env.local` beside `package.json`. Use the HTTPS URL and browser-safe anon or publishable key from the same Supabase project. Vite embeds them during the local build. [Vite environment variables](https://vite.dev/guide/env-and-mode)
 
