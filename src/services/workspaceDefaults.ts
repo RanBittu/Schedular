@@ -1,14 +1,11 @@
-import { defaultPreference } from '@/services/ai';
 import { canImportPdf } from '@/services/workspaceModes';
 import type { AppSettings, SchedulerDatabase, StudentProfile } from '@/types/scheduler';
 
 export const defaultSettings: AppSettings = {
-  geminiApiKey: '',
   supabaseUrl: '',
   supabaseAnonKey: '',
   pomodoroMinutes: 25,
   deepWorkMinutes: 50,
-  ai: defaultPreference,
 };
 
 export function newWorkspace(

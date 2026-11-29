@@ -113,6 +113,7 @@ interface SchedulerContextValue {
   skipFirstPdfImport: () => void;
   cloudStatus?: string;
   retryCloudSync?: () => void;
+  syncWorkspace?: () => Promise<boolean>;
   importLocalData?: () => void;
   setThemePreference: (theme: 'light' | 'dark') => void;
 }
@@ -156,6 +157,7 @@ interface WorkspaceState {
   resetAllData?: () => void;
   status?: string;
   retry?: () => void;
+  sync?: () => Promise<boolean>;
   importLocalData?: () => void;
 }
 
@@ -927,6 +929,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
         skipFirstPdfImport,
         cloudStatus: workspace.status,
         retryCloudSync: workspace.retry,
+        syncWorkspace: workspace.sync,
         importLocalData: workspace.importLocalData,
         setThemePreference,
       }}

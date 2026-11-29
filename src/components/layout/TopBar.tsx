@@ -108,8 +108,8 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
 
   return (
     <>
-      <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-[#EDE6D0] bg-[#FEFAE0]/90 dark:border-border-subtle dark:bg-bg-main/90 backdrop-blur-md px-3 py-2 sm:px-7 sm:py-3.5">
-        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 max-w-xl">
+      <header className="sticky top-0 z-20 flex items-center justify-between gap-1 border-b sm:gap-2 border-[#EDE6D0] bg-[#FEFAE0]/90 dark:border-border-subtle dark:bg-bg-main/90 backdrop-blur-md px-2 py-2 sm:px-7 sm:py-3.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-3 max-w-xl">
           <button
             type="button"
             onClick={onOpenMobileSidebar}
@@ -123,15 +123,15 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
 
           {/* Global Search Input */}
           <div ref={searchRef} className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B705C] dark:text-text-secondary" />
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-4 sm:left-3.5 w-4 -translate-y-1/2 text-[#6B705C] dark:text-text-secondary" />
             <input
               type="text"
               value={globalSearch}
               onFocus={() => setSearchFocused(true)}
               onChange={(e) => setGlobalSearch(e.target.value)}
-              placeholder="Search your workspace…"
+              placeholder="Search…"
               aria-label="Search workspace"
-              className="w-full rounded-full border border-[#E5DEC9] bg-white min-h-11 py-2.5 pl-9 pr-8 text-base sm:text-sm text-[#2B2D26] placeholder:text-[#6B705C]/75 shadow-xs focus:border-[#D4A373] focus:outline-none focus:ring-2 focus:ring-[#CCD5AE]/50 dark:border-border-subtle dark:bg-bg-card dark:text-text-primary dark:placeholder:text-text-muted dark:focus:border-accent-primary dark:focus:ring-accent-primary/25"
+              className={`w-full rounded-full border border-[#E5DEC9] bg-white min-h-11 py-2.5 pl-7 sm:pl-9 ${globalSearch ? 'pr-8' : 'pr-2'} text-base sm:text-sm text-[#2B2D26] placeholder:text-[#6B705C]/75 shadow-xs focus:border-[#D4A373] focus:outline-none focus:ring-2 focus:ring-[#CCD5AE]/50 dark:border-border-subtle dark:bg-bg-card dark:text-text-primary dark:placeholder:text-text-muted dark:focus:border-accent-primary dark:focus:ring-accent-primary/25`}
             />
             {globalSearch && (
               <button
@@ -224,7 +224,7 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
         </div>
 
         {/* Theme and student controls */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-3">
           <button
             type="button"
             onClick={() => setActiveView('guide')}

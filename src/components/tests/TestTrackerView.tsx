@@ -1,3 +1,5 @@
+import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
+import { QuickActions } from '@/components/ui/QuickActions';
 import React, { useMemo, useState } from 'react';
 import {
   Award,
@@ -176,10 +178,10 @@ export function TestTrackerView() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <QuickActions>
           {/* Export Report Dropdown */}
-          <div className="relative">
-            <Button
+          <div className="relative max-md:col-span-2">
+            <Button data-keep-actions-open
               variant="outline"
               onClick={() => { setExportError(''); setExportMenuOpen((open) => !open); }}
             >
@@ -189,7 +191,7 @@ export function TestTrackerView() {
             </Button>
 
             {exportMenuOpen && (
-              <div className="absolute right-0 mt-2 w-56 rounded-2xl border border-[#E5DEC9] bg-white p-1.5 shadow-xl z-20 dark:bg-bg-elevated dark:border-border-subtle">
+              <div className="right-0 mt-2 w-full md:absolute md:w-56 rounded-2xl border border-[#E5DEC9] bg-white p-1.5 shadow-xl z-20 dark:bg-bg-elevated dark:border-border-subtle">
                 <button
                   type="button"
                   onClick={() => {
@@ -231,48 +233,26 @@ export function TestTrackerView() {
             <Plus className="h-4 w-4" />
             Add Manual Test
           </Button>
-        </div>
+        </QuickActions>
       </div>
 
       {exportError && <p role="alert" className="text-sm text-danger-text">{exportError}</p>}
 
-      {/* Summary Strip */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="p-4">
-          <p className="text-xs font-semibold text-[#6B705C] dark:text-text-secondary">
-            Total Tracked Tests
-          </p>
-          <p className="mt-1.5 text-2xl font-extrabold text-[#2B2D26] dark:text-text-primary">
-            {stats.total}
-          </p>
-        </Card>
-        <Card className="p-4">
-          <p className="text-xs font-semibold text-[#6B705C] dark:text-text-secondary">
-            Pending Score Entry
-          </p>
-          <p className="mt-1.5 text-2xl font-extrabold text-[#9C4228] dark:text-danger-text">
-            {stats.pending}
-          </p>
-        </Card>
-        <Card className="p-4">
-          <p className="text-xs font-semibold text-[#6B705C] dark:text-text-secondary">
-            Overall Test Average
-          </p>
-          <p className="mt-1.5 text-2xl font-extrabold text-[#3A422E] dark:text-success-text">
-            {stats.averagePct}%
-          </p>
-        </Card>
-        <Card className="p-4 bg-[#FAEDCD]/55 dark:bg-bg-elevated">
-          <p className="text-xs font-semibold text-[#7D552D] dark:text-holiday-text">
-            Focus Subject
-          </p>
-          <p className="mt-1.5 text-lg font-extrabold text-[#2B2D26] dark:text-text-primary truncate">
-            {stats.weakest
-              ? `${stats.weakest.subject} (${stats.weakest.averagePct}%)`
-              : 'All Strong'}
-          </p>
-        </Card>
-      </div>
+      <MetricGrid>
+        <MetricTile label="Total Tests" value={stats.total}
+          onClick={() => { setViewAllDates(true); setStatusFilter('all'); setSubjectFilter(''); }} />
+        <MetricTile label="Pending Scores" value={stats.pending} valueClassName="text-danger-text"
+          onClick={() => { setViewAllDates(true); setStatusFilter('pending'); setSubjectFilter(''); }} />
+        <MetricTile label="Test Average" value={`${stats.averagePct}%`} valueClassName="text-success-text"
+          onClick={() => { setViewAllDates(true); setStatusFilter('graded'); setSubjectFilter(''); }} />
+        <MetricTile label="Focus Subject" value={stats.weakest?.subject ?? 'All Strong'} valueClassName="text-xl sm:text-2xl"
+          detail={stats.weakest ? `${stats.weakest.averagePct}% average` : undefined}
+          onClick={() => {
+            setViewAllDates(true);
+            setStatusFilter(stats.weakest ? 'all' : 'graded');
+            setSubjectFilter(stats.weakest?.subject ?? '');
+          }} />
+      </MetricGrid>
 
       {/* Filters */}
       <Card className="p-4 space-y-3">

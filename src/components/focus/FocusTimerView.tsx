@@ -3,29 +3,32 @@ import { Pause, Play, RotateCcw, TimerReset } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Button, Card, Select } from '@/components/ui/Primitives';
 
-import { focusDuration, formatDuration, formatElapsed, sessionSeconds } from '@/services/focusTime';
+import { focusDuration, focusRingtoneDuration, formatDuration, formatElapsed, sessionSeconds } from '@/services/focusTime';
 import { DurationFields } from './DurationFields';
 
-function playCompletionChime(audio: AudioContext) {
+function playCompletionRingtone(audio: AudioContext, seconds: number) {
   const start = audio.currentTime;
-  [523.25, 659.25, 783.99].forEach((frequency, index) => {
-    const note = audio.createOscillator();
-    const volume = audio.createGain();
-    const at = start + index * 0.14;
-    note.frequency.value = frequency;
+  const tone = audio.createOscillator();
+  const volume = audio.createGain();
+  tone.type = 'triangle';
+  for (let pulse = 0; pulse < seconds * 2; pulse += 1) {
+    const at = start + pulse * 0.5;
+    tone.frequency.setValueAtTime(pulse % 2 === 0 ? 880 : 1174.66, at);
     volume.gain.setValueAtTime(0, at);
-    volume.gain.linearRampToValueAtTime(0.14, at + 0.025);
-    volume.gain.exponentialRampToValueAtTime(0.001, at + 0.38);
-    note.connect(volume).connect(audio.destination);
-    note.onended = () => { note.disconnect(); volume.disconnect(); };
-    note.start(at);
-    note.stop(at + 0.4);
-  });
+    volume.gain.linearRampToValueAtTime(0.65, at + 0.02);
+    volume.gain.setValueAtTime(0.65, at + 0.35);
+    volume.gain.linearRampToValueAtTime(0, at + 0.44);
+  }
+  tone.connect(volume).connect(audio.destination);
+  tone.onended = () => { tone.disconnect(); volume.disconnect(); };
+  tone.start(start);
+  tone.stop(start + seconds);
 }
 
 export function FocusTimerView({ visible }: { visible: boolean }) {
   const { studentStudyDays, today, studentFocusSessions, db, categories, subjectOptions, workspaceLabels, updateSettings, recordFocusSession } = useScheduler();
   const defaultSeconds = focusDuration(db.settings);
+  const ringtoneSeconds = focusRingtoneDuration(db.settings);
   const todaySubject = studentStudyDays.find((item) => item.date === today && subjectOptions.includes(item.subject))?.subject;
   const suggestedSubject = todaySubject ?? subjectOptions[0] ?? '';
   const [inputSeconds, setInputSeconds] = useState(defaultSeconds);
@@ -79,8 +82,8 @@ export function FocusTimerView({ visible }: { visible: boolean }) {
     setSecondsLeft(duration);
     recordFocusSession(categories.find(({ id }) => id === runningCategory)?.name ?? '', duration);
     setRunningCategory(undefined);
-    if (audioRef.current?.state === 'running') playCompletionChime(audioRef.current);
-  }, [categories, duration, recordFocusSession, running, runningCategory, secondsLeft]);
+    if (audioRef.current?.state === 'running') playCompletionRingtone(audioRef.current, ringtoneSeconds);
+  }, [categories, duration, recordFocusSession, ringtoneSeconds, running, runningCategory, secondsLeft]);
 
   const applyDuration = (event: FormEvent) => {
     event.preventDefault();

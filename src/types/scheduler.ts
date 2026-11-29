@@ -107,24 +107,19 @@ export interface TestRecord {
 }
 
 export interface ParsedScheduleRow {
-  tempId: string;
   date: string;
-  day: string;
   subject: string;
   topic: string;
   is_test: boolean;
 }
 
 export interface AppSettings {
-  geminiApiKey: string;
   supabaseUrl: string;
   supabaseAnonKey: string;
   pomodoroMinutes: number;
   pomodoroSeconds?: number;
+  focusRingtoneSeconds?: number;
   deepWorkMinutes: number;
-  ai?: AiPreference;
-  aiKeys?: Partial<Record<AiProvider, string>>;
-  localAiEndpoint?: string;
 }
 
 export interface FocusSession {
@@ -161,12 +156,4 @@ export interface TodoItem {
   dueDate: string;
   date: string;
   completed: boolean;
-}
-
-export type AiProvider = 'gemini' | 'openai' | 'anthropic' | 'openrouter' | 'custom';
-
-export interface AiPreference {
-  provider: AiProvider;
-  model: string;
-  endpoint?: string;
 }

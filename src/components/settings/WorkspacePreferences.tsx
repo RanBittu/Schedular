@@ -6,7 +6,7 @@ import { useAccount } from '@/store/AccountContext';
 import { useScheduler } from '@/store/SchedulerContext';
 
 export function WorkspacePreferences() {
-  const { activeStudent, useCase, setUseCase, updateStudentProfile } = useScheduler();
+  const { activeStudent, useCase, setUseCase, updateStudentProfile, syncWorkspace } = useScheduler();
   const account = useAccount();
   const [avatarDraft, setAvatarDraft] = useState<AvatarDraft>();
   const [saving, setSaving] = useState(false);
@@ -14,7 +14,7 @@ export function WorkspacePreferences() {
   const [notice, setNotice] = useState('');
 
   const saveAvatar = async () => {
-    if (avatarDraft === undefined) return;
+    if (avatarDraft === undefined || saving) return;
     setSaving(true);
     setError('');
     setNotice('');
@@ -22,7 +22,11 @@ export function WorkspacePreferences() {
       const avatar = await persistAvatar(avatarDraft, account);
       updateStudentProfile(activeStudent.id, { avatar });
       setAvatarDraft(undefined);
-      setNotice('Profile avatar saved.');
+      if (syncWorkspace && !(await syncWorkspace())) {
+        setError('Avatar updated on this device. Use Sync now to retry saving it to your account.');
+      } else {
+        setNotice('Profile avatar saved.');
+      }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not save this avatar.');
     } finally { setSaving(false); }

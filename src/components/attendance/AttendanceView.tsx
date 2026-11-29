@@ -1,3 +1,6 @@
+import { DateOrderButton } from '@/components/ui/DateOrderButton';
+import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
+import { QuickActions } from '@/components/ui/QuickActions';
 import { useEffect, useMemo, useState } from 'react';
 import {
   CalendarCheck2,
@@ -27,6 +30,7 @@ export function AttendanceView() {
     attendanceFilter,
   } = useScheduler();
 
+  const [newestFirst, setNewestFirst] = useState(false);
   const [localSearch, setLocalSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<AttendanceFilter>('all');
   const [quickDate, setQuickDate] = useState(toIsoDate(new Date()));
@@ -60,7 +64,6 @@ export function AttendanceView() {
     ]);
 
     return Array.from(allDates)
-      .sort((a, b) => a.localeCompare(b))
       .map((date) => {
         const record = attByDate.get(date);
         const study = studyByDate.get(date);
@@ -96,8 +99,8 @@ export function AttendanceView() {
         if (!hay.includes(effectiveQuery)) return false;
       }
       return true;
-    });
-  }, [mergedRows, statusFilter, effectiveQuery]);
+    }).sort((a, b) => newestFirst ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date));
+  }, [mergedRows, statusFilter, effectiveQuery, newestFirst]);
 
   const handleQuickMark = (status: AttendanceStatus) => {
     if (!quickDate) return;
@@ -122,7 +125,7 @@ export function AttendanceView() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <QuickActions>
           <Button
             variant="primary"
             onClick={() => setAttendance(toIsoDate(new Date()), 'present')}
@@ -130,57 +133,21 @@ export function AttendanceView() {
             <CheckCircle2 className="h-4 w-4" />
             {useCase === 'study' ? 'Mark Today Present' : 'Check in Today'}
           </Button>
-        </div>
+        </QuickActions>
       </div>
 
-      {/* Summary Bento Row */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#3A422E] via-[#4B563B] to-[#6E7A56] dark:from-success-bg dark:via-[#2A3524] dark:to-[#36442E] dark:border dark:border-border-subtle p-4 text-[#FEFAE0] shadow-card">
-          <p className="text-xs font-semibold text-[#E9EDC9] dark:text-accent-secondary">
-            {useCase === 'study' ? 'Attendance Rate' : 'Check-in Rate'}
-          </p>
-          <p className="mt-1.5 text-3xl font-extrabold tracking-tight">{stats.rate}%</p>
-          <p className="mt-1 text-[11px] text-[#E9EDC9]/80 dark:text-text-secondary">
-            {useCase === 'study' ? `Target ${activeStudent.targetAttendance}% · ` : ''}{stats.workingDays} marked days
-          </p>
-        </div>
-
-        <Card className="p-4">
-          <p className="text-xs font-semibold text-[#6B705C] dark:text-text-secondary">
-            {useCase === 'study' ? 'Days Present' : 'Days Checked In'}
-          </p>
-          <p className="mt-1.5 text-3xl font-extrabold text-[#3A422E] dark:text-success-text">
-            {stats.present}
-          </p>
-          <p className="mt-1 text-[11px] text-[#6B705C] dark:text-text-secondary">
-            {useCase === 'study' ? 'Counted toward attendance' : 'Counted toward check-in rate'}
-          </p>
-        </Card>
-
-        <Card className="p-4">
-          <p className="text-xs font-semibold text-[#6B705C] dark:text-text-secondary">
-            {useCase === 'study' ? 'Days Absent' : 'Missed Check-ins'}
-          </p>
-          <p className="mt-1.5 text-3xl font-extrabold text-[#9C4228] dark:text-danger-text">
-            {stats.absent}
-          </p>
-          <p className="mt-1 text-[11px] text-[#6B705C] dark:text-text-secondary">
-            {useCase === 'study' ? 'Missed study days' : 'Days marked as missed'}
-          </p>
-        </Card>
-
-        <Card className="p-4 bg-[#FAEDCD]/45 dark:bg-bg-elevated">
-          <p className="text-xs font-semibold text-[#7D552D] dark:text-holiday-text">
-            Holidays
-          </p>
-          <p className="mt-1.5 text-3xl font-extrabold text-[#7D552D] dark:text-holiday-text">
-            {stats.holiday}
-          </p>
-          <p className="mt-1 text-[11px] text-[#6B705C] dark:text-text-secondary">
-            Excluded from rate
-          </p>
-        </Card>
-      </div>
+      <MetricGrid>
+        <MetricTile label={useCase === 'study' ? 'Attendance Rate' : 'Check-in Rate'} value={`${stats.rate}%`}
+          detail={useCase === 'study' ? `Target ${activeStudent.targetAttendance}%` : `${stats.workingDays} marked days`}
+          onClick={() => setStatusFilter('all')} active={statusFilter === 'all'}
+          className="bg-gradient-to-br from-[#3A422E] to-[#596344] text-[#FEFAE0] dark:from-success-bg dark:to-[#36442E]" />
+        <MetricTile label={useCase === 'study' ? 'Days Present' : 'Days Checked In'} value={stats.present}
+          onClick={() => setStatusFilter('present')} active={statusFilter === 'present'} valueClassName="text-success-text" />
+        <MetricTile label={useCase === 'study' ? 'Days Absent' : 'Missed Check-ins'} value={stats.absent}
+          onClick={() => setStatusFilter('absent')} active={statusFilter === 'absent'} valueClassName="text-danger-text" />
+        <MetricTile label="Holidays" value={stats.holiday} detail="Excluded from rate"
+          onClick={() => setStatusFilter('holiday')} active={statusFilter === 'holiday'} valueClassName="text-holiday-text" />
+      </MetricGrid>
 
       {/* Quick Mark Any Date Card */}
       <Card className="p-4">
@@ -253,6 +220,7 @@ export function AttendanceView() {
             />
           </div>
 
+          <DateOrderButton newestFirst={newestFirst} onToggle={() => setNewestFirst(!newestFirst)} />
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [

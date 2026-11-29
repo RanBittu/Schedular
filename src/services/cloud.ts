@@ -1,6 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
-import { defaultPreference } from '@/services/ai';
 import { getSubjectCatalog, rewriteSubjectReferences, subjectKey } from '@/services/subjectCategories';
 import { getUseCase } from '@/services/workspaceModes';
 import { defaultSettings } from '@/services/workspaceDefaults';
@@ -38,9 +37,9 @@ function plannerFlags(modes: StudentProfile['plannerModes'] = ['planner']) {
 
 function publicSettings(settings: AppSettings) {
   return {
-    ai: settings.ai ?? defaultPreference,
     pomodoroMinutes: settings.pomodoroMinutes,
     ...(settings.pomodoroSeconds === undefined ? {} : { pomodoroSeconds: settings.pomodoroSeconds }),
+    ...(settings.focusRingtoneSeconds === undefined ? {} : { focusRingtoneSeconds: settings.focusRingtoneSeconds }),
     deepWorkMinutes: settings.deepWorkMinutes,
   };
 }
@@ -302,8 +301,9 @@ export function importLocalWorkspace(destination: SchedulerDatabase, local: Sche
   };
 }
 
-export async function readWorkspace(client: SupabaseClient): Promise<Workspace> {
-  const { data, error } = await client.rpc('scheduler_read');
+export async function readWorkspace(client: SupabaseClient, signal?: AbortSignal): Promise<Workspace> {
+  const request = client.rpc('scheduler_read');
+  const { data, error } = await (signal ? request.abortSignal(signal) : request);
   if (error) throw error;
   return data;
 }

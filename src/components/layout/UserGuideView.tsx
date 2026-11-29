@@ -83,7 +83,7 @@ export function UserGuideView() {
           ))}
           {pdfEnabled && <section className="space-y-1 py-4">
             <h3 className="font-bold">Import Schedule PDF</h3>
-            <p className="text-sm leading-relaxed text-text-secondary">Open Import Schedule PDF from Dashboard, upload your timetable, and check dates, categories, topics, and test flags in the preview. Correct highlighted rows before confirming the import.</p>
+            <p className="text-sm leading-relaxed text-text-secondary">Open Import Schedule PDF from Dashboard, upload your timetable, and check dates, categories, topics, and test flags in the preview. Correct any fields before confirming the import.</p>
           </section>}
         </div>
       </section>

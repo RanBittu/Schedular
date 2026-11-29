@@ -1,3 +1,4 @@
+import { FeedbackForm } from './FeedbackForm';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
   ArrowDown, ArrowRight, ArrowUpRight, BookOpen, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined,
@@ -180,11 +181,12 @@ export function LandingPage({ signedIn, local }: { signedIn: boolean; local: boo
             <li><span><ChartNoAxesCombined size={19} /></span><h3>Track your progress</h3><p>Check off tasks, log your focus time, and see what you’ve accomplished.</p></li>
           </ol>
         </section>
+        <FeedbackForm />
       </main>
 
       <footer className="lp-footer">
         <div className="lp-wrap"><h2>Make tomorrow <em>easier.</em></h2><a className="lp-button" href={start}>{signedIn || local ? 'Launch App' : 'Get Started'} <ArrowUpRight size={18} /></a>
-          <div className="lp-footer-bottom"><a className="lp-wordmark" href={signedIn ? '/app' : '#top'} aria-label={brandLabel}><SchedulerLogo size={26} /> Scheduler<span>.</span></a><a href="#top">Back to top ↑</a></div>
+          <div className="lp-footer-bottom"><a className="lp-wordmark" href={signedIn ? '/app' : '#top'} aria-label={brandLabel}><SchedulerLogo size={26} /> Scheduler<span>.</span></a><div className="flex flex-wrap gap-4"><a href="/owner">Owner sign-in</a><a href="#top">Back to top ↑</a></div></div>
         </div>
       </footer>
     </div>

@@ -6,11 +6,11 @@ import { canImportPdf } from '@/services/workspaceModes';
 import { loadLocalDatabase, saveLocalDatabase } from '@/services/storage';
 import { importLocalWorkspace } from '@/services/cloud';
 import { newWorkspace } from '@/services/workspaceDefaults';
-import { GeminiKeyProvider } from '@/store/GeminiKeyContext';
 import { useAccount } from '@/store/AccountContext';
 import { useCloudWorkspace } from '@/store/useCloudWorkspace';
 import { SchedulerProvider, useScheduler } from '@/store/SchedulerContext';
 import { SignOutButton, WorkspaceSignOutContext } from './SignOutButton';
+import { WorkspaceLoading } from './WorkspaceLoading';
 import { useTheme } from '@/store/ThemeContext';
 import type { SchedulerDatabase } from '@/types/scheduler';
 
@@ -20,7 +20,7 @@ const PdfImport = lazy(async () => ({
 
 export function CloudWorkspace({ children }: { children: ReactNode }) {
   const account = useAccount();
-  return account ? <GeminiKeyProvider key={account.session.user.id}><WorkspaceSession>{children}</WorkspaceSession></GeminiKeyProvider>
+  return account ? <WorkspaceSession key={account.session.user.id}>{children}</WorkspaceSession>
     : <LocalWorkspace>{children}</LocalWorkspace>;
 }
 
@@ -53,7 +53,7 @@ function LocalWorkspace({ children }: { children: ReactNode }) {
 function WorkspaceSession({ children }: { children: ReactNode }) {
   const account = useAccount()!;
   const { theme, setTheme } = useTheme();
-  const { db, setDb, loaded, status, initialize, retry, syncBeforeSignOut } = useCloudWorkspace(account);
+  const { db, setDb, loaded, status, connectionError, initialize, retry, syncBeforeSignOut } = useCloudWorkspace(account);
   const user = account.session.user;
   const migrationKey = `scheduler_local_import_v1:${user.id}`;
   const [local] = useState(() => {
@@ -102,21 +102,14 @@ function WorkspaceSession({ children }: { children: ReactNode }) {
     }
   };
 
+  if (!loaded) return <WorkspaceLoading error={connectionError} retry={retry}><SignOutButton /></WorkspaceLoading>;
+
   return (
     <WorkspaceSignOutContext.Provider value={syncBeforeSignOut}>
       <WorkspaceEntry
-        workspace={loaded && db ? { db, setDb, status: importError || (importing ? 'Importing local planner…' : status), retry, importLocalData: local && canImport && !importing ? () => void importData() : undefined } : null}
-        setup={loaded ? (
-          <CreateProfileForm initialName={typeof accountName === 'string' ? accountName : ''}
-            onCreate={(profile) => void initialize(newWorkspace({ ...profile, id: user.id, email: user.email ?? '' }, theme))} />
-        ) : (
-          <>
-            <h1 className="text-xl font-bold">Opening your workspace</h1>
-            <p role="status" className="text-sm text-text-secondary">{status}</p>
-            <Button variant="outline" onClick={retry}>Retry</Button>
-            <SignOutButton />
-          </>
-        )}
+        workspace={db ? { db, setDb, status: importError || (importing ? 'Importing local planner…' : status), retry, sync: syncBeforeSignOut, importLocalData: local && canImport && !importing ? () => void importData() : undefined } : null}
+        setup={<CreateProfileForm initialName={typeof accountName === 'string' ? accountName : ''}
+          onCreate={(profile) => void initialize(newWorkspace({ ...profile, id: user.id, email: user.email ?? '' }, theme))} />}
       >
         {children}
       </WorkspaceEntry>

@@ -1,3 +1,4 @@
+import { QuickActions } from '@/components/ui/QuickActions';
 import { CalendarRange, ListTodo, Plus, Timer, Upload } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Button, Card } from '@/components/ui/Primitives';
@@ -23,7 +24,7 @@ export function DashboardView({ onOpenPdfImport, onOpenWeeklyPlanner }: Dashboar
   const completed = tasks.filter((todo) => todo.completed).length;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Page Hero Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0 break-words">
@@ -39,7 +40,7 @@ export function DashboardView({ onOpenPdfImport, onOpenWeeklyPlanner }: Dashboar
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <QuickActions>
           <HomeLink />
           {pdfEnabled && <Button variant="primary" onClick={onOpenPdfImport}>
             <Upload className="h-4 w-4" />
@@ -53,7 +54,7 @@ export function DashboardView({ onOpenPdfImport, onOpenWeeklyPlanner }: Dashboar
             <CalendarRange className="h-4 w-4" />
             Weekly Planner
           </Button>}
-        </div>
+        </QuickActions>
       </div>
 
       {/* 4-Column Top Summary Bento Grid */}

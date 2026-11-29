@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { DateOrderButton } from '@/components/ui/DateOrderButton';
+import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
+import { QuickActions } from '@/components/ui/QuickActions';
+import { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ListTodo, Plus, Trash2 } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Badge, Button, Card, Input, Select } from '@/components/ui/Primitives';
@@ -11,42 +14,64 @@ const PRIORITY: Record<TodoPriority, 'terracotta' | 'bronze' | 'neutral'> = {
 
 export function TodoView() {
   const { activeStudent, db, today, addTodo, toggleTodo, deleteTodo, subjectOptions, subjectStyle, workspaceLabels, useCase } = useScheduler();
+  const [taskFilter, setTaskFilter] = useState<'all' | 'completed' | 'remaining'>('all');
+  const progressBar = useRef<HTMLDivElement>(null);
+  const [allDates, setAllDates] = useState(false);
+  const [newestFirst, setNewestFirst] = useState(false);
   const [pickedDate, setPickedDate] = useState('');
   const [title, setTitle] = useState('');
   const [selectedSubject, setSubject] = useState(subjectOptions[0] ?? '');
   const subject = subjectOptions.includes(selectedSubject) ? selectedSubject : '';
   const [priority, setPriority] = useState<TodoPriority>('Medium');
   const date = pickedDate || today;
-  const tasks = (db.todos ?? []).filter((todo) => todo.studentId === activeStudent.id && todo.date === date);
+  const tasks = (db.todos ?? [])
+    .filter((todo) => todo.studentId === activeStudent.id && (allDates || todo.date === date))
+    .sort((a, b) => {
+      const order = (a.dueDate || a.date).localeCompare(b.dueDate || b.date);
+      return newestFirst ? -order : order;
+    });
+  const visibleTasks = taskFilter === 'all' ? tasks : tasks.filter(({ completed }) => completed === (taskFilter === 'completed'));
   const completed = tasks.filter((todo) => todo.completed).length;
   const percent = tasks.length ? Math.round(completed / tasks.length * 100) : 0;
-  const moveDate = (offset: number) => setPickedDate(toIsoDate(addDays(new Date(`${date}T12:00:00`), offset)));
+  const selectDate = (value: string) => { setPickedDate(value); setAllDates(false); };
+  const moveDate = (offset: number) => selectDate(toIsoDate(addDays(new Date(`${date}T12:00:00`), offset)));
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold">{date === today ? `Today’s ${workspaceLabels.todos}` : workspaceLabels.todos}</h1>
-          <p className="mt-1 text-sm text-text-secondary">{formatDisplayDate(date)}</p>
+          <h1 className="text-3xl font-extrabold">{!allDates && date === today ? `Today’s ${workspaceLabels.todos}` : workspaceLabels.todos}</h1>
+          <p className="mt-1 text-sm text-text-secondary">{allDates ? 'All dates' : formatDisplayDate(date)}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <QuickActions>
           <Button aria-label="Previous day" size="sm" variant="outline" onClick={() => moveDate(-1)}><ChevronLeft size={16} /></Button>
-          <Input aria-label="Task date" type="date" value={date} className="w-auto" onChange={(event) => setPickedDate(event.target.value)} />
+          <Input aria-label="Task date" type="date" value={date} className="w-auto" onChange={(event) => selectDate(event.target.value)} />
           <Button aria-label="Next day" size="sm" variant="outline" onClick={() => moveDate(1)}><ChevronRight size={16} /></Button>
-          <Button size="sm" variant="outline" onClick={() => setPickedDate('')}>Today</Button>
-        </div>
+          <Button size="sm" variant="outline" onClick={() => selectDate('')}>Today</Button>
+        </QuickActions>
       </header>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" variant={allDates ? 'secondary' : 'outline'}
+          aria-pressed={allDates} onClick={() => setAllDates(!allDates)}>All dates</Button>
+        {allDates && <DateOrderButton newestFirst={newestFirst} onToggle={() => setNewestFirst(!newestFirst)} />}
+      </div>
+      <MetricGrid>
+        <MetricTile label="Tasks" value={tasks.length}
+          onClick={() => setTaskFilter('all')} active={taskFilter === 'all'} />
+        <MetricTile label="Completed" value={completed} valueClassName="text-success-text"
+          onClick={() => setTaskFilter('completed')} active={taskFilter === 'completed'} />
+        <MetricTile label="Remaining" value={tasks.length - completed}
+          onClick={() => setTaskFilter('remaining')} active={taskFilter === 'remaining'} />
+        <MetricTile label={allDates ? 'Progress' : 'Daily Progress'} value={`${percent}%`}
+          onClick={() => { progressBar.current?.scrollIntoView({ block: 'center' }); progressBar.current?.focus({ preventScroll: true }); }} />
+      </MetricGrid>
       <Card className="space-y-4 p-3 sm:p-5">
-        <div>
-          <div className="mb-2 flex justify-between text-sm">
-            <span className="font-semibold">Daily progress</span>
-            <span className="text-text-secondary">{completed} of {tasks.length} complete</span>
-          </div>
-          <div role="progressbar" aria-label="Daily progress" aria-valuenow={percent} className="h-2 overflow-hidden rounded-full bg-bg-elevated">
-            <div className="h-full rounded-full bg-accent-primary transition-all" style={{ width: `${percent}%` }} />
-          </div>
+        <div ref={progressBar} role="progressbar" tabIndex={-1} aria-label={allDates ? 'Task progress' : 'Daily progress'}
+          aria-valuenow={percent} aria-valuetext={`${completed} of ${tasks.length} tasks complete`}
+          className="h-2 overflow-hidden rounded-full bg-bg-elevated focus:outline focus:outline-2 focus:outline-accent-primary">
+          <div className="h-full rounded-full bg-accent-primary transition-all" style={{ width: `${percent}%` }} />
         </div>
-        {date >= today && (
+        {!allDates && date >= today && (
           <form className="grid gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_9rem_7rem_auto]" onSubmit={(event) => {
             event.preventDefault();
             addTodo({ title, subject, priority, dueDate: date });
@@ -63,13 +88,13 @@ export function TodoView() {
             <Button type="submit" disabled={!title.trim()}><Plus size={16} />Add</Button>
           </form>
         )}
-        {tasks.length === 0 ? (
+        {visibleTasks.length === 0 ? (
           <p className="flex items-center justify-center gap-2 rounded-xl bg-bg-elevated p-8 text-sm text-text-secondary">
-            <ListTodo size={18} /> No tasks for this date.
+            <ListTodo size={18} /> {taskFilter !== 'all' ? 'No tasks match this filter.' : allDates ? 'No tasks yet.' : 'No tasks for this date.'}
           </p>
         ) : (
           <ul className="divide-y divide-border-subtle">
-            {tasks.map((task) => (
+            {visibleTasks.map((task) => (
               <li key={task.id} className="flex items-start gap-1 py-3 sm:gap-3">
                 <label className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-xl hover:bg-bg-elevated">
                   <input type="checkbox" aria-label={`Complete ${task.title}`} checked={task.completed} onChange={() => toggleTodo(task.id)} className="size-5 accent-accent-primary" />
@@ -81,6 +106,7 @@ export function TodoView() {
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     <Badge><span className="size-2 rounded-full" style={{ backgroundColor: subjectStyle(task.subject).dot }} />{task.subject || 'Uncategorized'}</Badge>
                     <Badge tone={PRIORITY[task.priority]}>{task.priority}</Badge>
+                    {allDates && <Badge tone="neutral">{formatDisplayDate(task.dueDate || task.date)}</Badge>}
                     {task.dueDate < task.date && <Badge tone="neutral" title={`Originally due ${formatDisplayDate(task.dueDate)}`}>Rolled over</Badge>}
                   </div>
                 </div>

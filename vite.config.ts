@@ -1,6 +1,8 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import { Readable } from 'node:stream';
+import { forwardSchedule, geminiModelHeader } from './supabase/functions/_shared/gemini';
 
 function isPublicSupabaseKey(key: string) {
   if (key.startsWith('sb_publishable_')) return true;
@@ -40,7 +42,50 @@ export default defineConfig(({ mode }) => {
     }
   }
   return {
-    plugins: [react()],
+    envPrefix: allowed,
+    plugins: [
+      react(),
+      {
+        name: 'schedule-import',
+        configureServer(server) {
+          const geminiEnv = loadEnv(mode, process.cwd(), 'GEMINI_API_KEY');
+          const geminiKey = geminiEnv.GEMINI_API_KEY?.trim();
+          server.middlewares.use('/api/schedule-import', async (incoming, outgoing) => {
+            const clientAddress = incoming.socket.remoteAddress ?? '';
+            const origin = incoming.headers.origin;
+            const host = incoming.headers.host;
+            if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(clientAddress) ||
+                (origin && origin !== `http://${host}` && origin !== `https://${host}`)) {
+              outgoing.writeHead(403, { 'Content-Type': 'application/json' });
+              outgoing.end(JSON.stringify({ error: 'Use localhost to import timetables in development.' }));
+              return;
+            }
+
+            const controller = new AbortController();
+            outgoing.once('close', () => controller.abort());
+            try {
+              const method = incoming.method ?? 'GET';
+              const headers = new Headers({ 'Content-Type': incoming.headers['content-type'] ?? '' });
+              const model = incoming.headers[geminiModelHeader];
+              if (typeof model === 'string') headers.set(geminiModelHeader, model);
+              if (incoming.headers['content-length']) headers.set('Content-Length', incoming.headers['content-length']);
+              const response = await forwardSchedule(new Request('http://localhost/api/schedule-import', {
+                method,
+                headers,
+                ...(method === 'POST' ? { body: Readable.toWeb(incoming), duplex: 'half' } : {}),
+                signal: controller.signal,
+              }), geminiKey);
+              outgoing.writeHead(response.status, Object.fromEntries(response.headers));
+              outgoing.end(await response.text());
+            } catch {
+              if (controller.signal.aborted) return;
+              outgoing.writeHead(500, { 'Content-Type': 'application/json' });
+              outgoing.end(JSON.stringify({ error: 'Could not process the timetable.' }));
+            }
+          });
+        },
+      },
+    ],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
@@ -50,9 +95,6 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: { manualChunks: { supabase: ['@supabase/supabase-js'] } },
       },
-    },
-    optimizeDeps: {
-      include: ['pdfjs-dist'],
     },
   };
 });

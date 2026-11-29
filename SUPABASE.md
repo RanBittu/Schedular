@@ -7,17 +7,21 @@ Use the **SQL Editor** for the intended Supabase project. On a fresh database, r
 1. [Base workspace schema](supabase/migrations/20261128000000_scheduler.sql) creates the workspace tables and RPCs and adds profile changes to the Realtime publication when available.
 2. [Account security](supabase/migrations/20261128000100_account_security.sql) adds case-insensitive email uniqueness and owner-only RLS. It renames the schedule and score tables in place. The migration rolls back if profile emails are missing or conflict. It also restricts access to any legacy shared workspace backup and strips Gemini keys from its JSON payload.
 3. [Account preferences](supabase/migrations/20261128000200_account_preferences.sql) installs the authenticated `delete_user_account()` RPC. It deletes only the calling account and cascades through its workspace and credentials. It also removes that account’s rows from a legacy backup that uses a UUID `user_id` column. Shared backups without that column remain an administrator responsibility.
-4. [Browser-only Gemini](supabase/migrations/20261129000000_browser_only_gemini.sql) drops the temporary plaintext Gemini table created by step 3. Complete both steps before publishing the build. Existing keys cached in their original browser keep working. If the only copy was in Supabase, enter a replacement key in Settings. Rotate any Gemini key that was previously synced to Supabase because older database backups may still contain it.
-
+4. [Browser-only Gemini](supabase/migrations/20261129000000_browser_only_gemini.sql) drops the temporary plaintext Gemini table created by step 3. Complete both steps before publishing the build.
 5. [Workspace profiles and avatars](supabase/migrations/20261129000100_workspace_profiles.sql) adds the profile workspace mode and creates the private `avatars` bucket. Category lists and avatar references use the existing owner-scoped workspace RPC. Apply this migration before deploying the new avatar upload flow.
+6. [Avatar uploads](supabase/migrations/20261129000200_avatar_uploads.sql) creates or configures the `avatars` bucket and installs the owner-folder policies for upload, upsert, read, and delete. It exposes the active avatar through `profiles.avatar_url`, derived from the existing workspace RPC data.
+7. [Feedback inbox](supabase/migrations/20261129000300_feedback.sql) installs public form submission and owner-only reading and status changes.
+8. [Abuse limits](supabase/migrations/20261129000400_abuse_limits.sql) caps public feedback at 100 submissions per rolling hour and shared Gemini use at 12 upstream requests per account per rolling hour and 120 requests sitewide per rolling day. It also ensures avatar storage is private.
 
-Use `supabase db push` for unapplied migrations if you manage migration history with the CLI. If you run SQL manually and also use the CLI, reconcile the migration history before running `db push`.
+Use `supabase db push` for unapplied migrations if you manage migration history with the CLI. If you run SQL manually and also use the CLI, reconcile the migration history before running `db push`. Apply pending migrations before publishing the build.
 
 In **Table Editor**, verify that RLS is enabled for `profiles`, `student_profiles`, `planners`, `schedule_items`, `attendance`, `test_scores`, `todos`, and `focus_sessions`. Reads are scoped to the account. Planner writes go through the authenticated RPC so they all use the same revision lock. Direct profile inserts are limited to the caller’s `user_id`.
 
-### Optional Edge Function
+## Configure timetable imports
 
-If you use cloud AI providers other than Gemini, run `supabase functions deploy schedule-ai` for the linked project. Keep JWT verification enabled and set `SCHEDULER_AI_ENCRYPTION_KEY` in Supabase Edge Function secrets to 32 random bytes encoded as base64. Use `SCHEDULER_CUSTOM_AI_ENDPOINTS` there if you have approved custom endpoints. Gemini saves its key in the browser and sends it only to Google. [Supabase Edge Function authentication](https://supabase.com/docs/guides/functions/auth)
+To offer shared imports, set `GEMINI_API_KEY` in Supabase Edge Function secrets and deploy with `supabase functions deploy schedule-ai`. The frontend can still import with a personal key when the shared key is absent. For the local `npm run dev` proxy, set `GEMINI_API_KEY` in the project’s `.env` file. Use the unprefixed name for both environments.
+
+Users can supply their own Gemini key from Settings or PDF Import. The key stays in their browser and takes precedence over the deployment key. Scheduler sends the original file inline to Google Gemini and retries temporary overload or rate-limit responses across the configured models. [Gemini document understanding](https://ai.google.dev/gemini-api/docs/document-processing)
 
 ## Configure sign-in
 
@@ -31,11 +35,27 @@ If you use cloud AI providers other than Gemini, run `supabase functions deploy 
 
 - For Google login, enable **Google** in Supabase and enter the Google OAuth web client ID and secret there. In Google Cloud, add the Supabase callback URL shown by the Google provider configuration, usually `https://PROJECT-REF.supabase.co/auth/v1/callback`, as an **Authorized redirect URI**. Add your live site origin as an **Authorized JavaScript origin**. If your Google consent screen is in testing, add the people who will sign in as test users. [Supabase Google sign-in](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
 
+## Authorize the feedback owner
+
+First create or select the intended owner in **Authentication → Users**. Use a confirmed email/password account for the dedicated sign-in form, or sign in through the regular app first if the account uses Google. Copy the intended account's **User UID**. In the Supabase SQL Editor, replace the example ID with that UID and run:
+
+```sql
+insert into public.scheduler_feedback_owners (user_id)
+values ('00000000-0000-0000-0000-000000000000'::uuid)
+on conflict (user_id) do nothing;
+```
+
+Open **Owner sign-in** in the home page footer or visit `/owner`. The inbox lists submissions and lets the owner mark them as implemented or reopen them.
+
+## Avatar storage visibility
+
+The `avatars` bucket is private. The app uploads to the signed-in user’s folder and downloads with the current session. Existing inline avatars and links from the same project and account still render. If Storage is unavailable, the compressed avatar is saved with the account profile. [Supabase Storage access control](https://supabase.com/docs/guides/storage/security/access-control)
+
 ## Deploy from GitHub to Netlify
 
-The live Scheduler site builds from the `main` branch of `RanBittu/Schedular`. Netlify runs `npm run build` and publishes `dist/` using [netlify.toml](netlify.toml). Its production context sets the public Supabase project URL and browser publishable key, so a push to `main` builds with sign-in enabled. Update those two values in `netlify.toml` if the production project changes.
+Connect the Netlify site to the `main` branch of `RanBittu/Schedular`. Netlify runs `npm run build` and publishes `dist/` using [netlify.toml](netlify.toml). Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Netlify with the **Builds** scope and **Production** deploy context. Netlify ships both values in the browser bundle. [Netlify environment variables](https://docs.netlify.com/build/environment-variables/overview/)
 
-Hosted production builds stop if either value is missing. To deploy a copy with a different Supabase project, update the production values for that site. Keep service-role keys and other server credentials in Supabase secrets.
+Hosted production builds stop if either value is missing or if a different `VITE_` variable is present. Keep Gemini and service-role keys in Supabase secrets. Any copy linked to a different Supabase project needs that project’s own URL and browser key.
 
 ## Build locally and upload to Netlify manually
 
@@ -46,9 +66,9 @@ Hosted production builds stop if either value is missing. To deploy a copy with 
    VITE_SUPABASE_ANON_KEY=YOUR_ANON_OR_PUBLISHABLE_KEY
    ```
 
-2. Run `npm ci` if dependencies need to be installed, then `npm run build`. Confirm that `dist/` contains `index.html`, `_redirects`, and `_headers`. The redirect serves the SPA on nested routes. The response headers suppress referrer data, prevent framing, disable content-type sniffing, and limit executable scripts. If you update Tesseract, update the pinned CDN paths in `public/_headers` and retest OCR.
+2. Run `npm ci` if dependencies need to be installed, then `npm run build`. Confirm that `dist/` contains `index.html`, `_redirects`, and `_headers`. The redirect serves the SPA on nested routes. The response headers suppress referrer data, prevent framing, disable content-type sniffing, and limit executable scripts.
 3. In Netlify, open your existing project and select **Deploys**. Drag the updated **`dist` folder** onto the manual deploy dropzone on that page. Wait for it to publish at the existing URL. Netlify's environment variable settings affect Netlify-hosted builds. For a manual upload, change the local values and rebuild whenever the Supabase configuration changes. [Netlify manual deploys](https://docs.netlify.com/deploy/create-deploys/#drag-and-drop)
 4. At the live URL, use two disposable test accounts to check signup, sign-out, and workspace isolation. Verify delivery to an address outside your Supabase team when email confirmation is enabled, and test Google if configured.
-5. Refresh a nested URL and check that the security headers are returned. Import a selectable-text timetable with an empty Gemini key, review the rows, and check that they sync. If you use Gemini, save a test key and confirm it survives reload in the same browser. Click the key field or press Alt+Enter to toggle its blur in Settings and PDF Import. Use a disposable account to verify deletion from Settings and confirm the other account’s data remains available.
+5. Refresh a nested URL and check that the security headers are returned. Import a timetable PDF, review the returned rows, and check that they sync. Use a disposable account to verify deletion from Settings and confirm the other account’s data remains available.
 
-The authenticated planner and pending edits are scoped to the account. Signing out clears that account’s pending local cache. An existing device-only planner can still be imported explicitly. Selectable-text PDFs parse within the browser. With a Gemini key saved, the preview offers **Improve Text with AI** and **Read Original with AI** so you can choose when to send the timetable to Google. Browser OCR may fetch its worker and language assets on first use.
+The authenticated planner and pending edits are scoped to the account. Signing out clears that account’s pending local cache. An existing device-only planner can still be imported explicitly.

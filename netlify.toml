@@ -1,8 +1,3 @@
 [build]
   command = "npm run build"
   publish = "dist"
-
-# These values are public and are included in the browser bundle.
-[context.production.environment]
-  VITE_SUPABASE_URL = "https://zrefgwgwbnkwdxzjcosy.supabase.co"
-  VITE_SUPABASE_ANON_KEY = "sb_publishable_UsZxZp2rCYVcU3MlVAORgw_7R9ijhBR"

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { WorkspaceLoading } from '@/components/auth/WorkspaceLoading';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TopBar } from '@/components/layout/TopBar';
@@ -78,7 +79,7 @@ export function SchedulerShell() {
               <p role="status" className="mb-4 rounded-xl bg-success-bg p-3 text-sm font-medium text-success-text">{importToast}</p>
             )}
             {activeView === 'dashboard' && (
-              <Suspense fallback={<p role="status" className="text-sm text-text-secondary">Opening Dashboard…</p>}>
+              <Suspense fallback={<div className="fixed inset-0 z-30"><WorkspaceLoading /></div>}>
                 <DashboardView
                   onOpenPdfImport={() => setPdfModalOpen(true)}
                   onOpenWeeklyPlanner={() => setWeeklyPlannerOpen(true)}

@@ -1,6 +1,15 @@
 import type { AppSettings, FocusSession } from '@/types/scheduler';
 
 export const maxFocusSeconds = 100 * 60 * 60 - 1;
+export const defaultFocusRingtoneSeconds = 6;
+export const maxFocusRingtoneSeconds = 30;
+
+export function focusRingtoneDuration(settings: AppSettings) {
+  const seconds = settings.focusRingtoneSeconds;
+  return typeof seconds === 'number' && Number.isInteger(seconds) && seconds >= 1 && seconds <= maxFocusRingtoneSeconds
+    ? seconds
+    : defaultFocusRingtoneSeconds;
+}
 
 export function focusDuration(settings: AppSettings) {
   const seconds = Math.round(settings.pomodoroSeconds ?? settings.pomodoroMinutes * 60);

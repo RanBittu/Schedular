@@ -1,38 +1,43 @@
 import { useState } from 'react';
-import { ApiKeyField } from '@/components/ui/ApiKeyField';
-import { Button } from '@/components/ui/Primitives';
-import { useGeminiKey } from '@/store/GeminiKeyContext';
+import { Button, Input } from '@/components/ui/Primitives';
+import { useAccount } from '@/store/AccountContext';
+import { getGeminiKey, saveGeminiKey } from '@/services/geminiKey';
 
 export function GeminiKeyEditor({ disabled }: { disabled?: boolean }) {
-  const gemini = useGeminiKey();
-  const [draft, setDraft] = useState<string>();
-  const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
-
-  const save = async () => {
-    const value = draft?.trim();
-    if (!value || saving) return;
-    setSaving(true);
-    try {
-      await gemini.save(value);
-      setDraft(undefined);
-      setNotice({ text: 'Gemini API key saved.' });
-    } catch (error) {
-      setNotice({ text: error instanceof Error ? error.message : 'Could not save the Gemini API key.', error: true });
-    } finally {
-      setSaving(false);
-    }
-  };
+  const userId = useAccount()?.session.user.id;
+  const [key, setKey] = useState(() => getGeminiKey(userId));
+  const [visible, setVisible] = useState(false);
+  const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
 
   return (
-    <div className="space-y-2 rounded-2xl border border-border-subtle bg-bg-card p-3 sm:p-4">
-      <ApiKeyField label="Gemini API key" value={draft ?? gemini.key} disabled={saving || disabled}
-        placeholder="Optional for AI extraction" onChange={(value) => { setDraft(value); setNotice(undefined); }} />
-      <Button size="sm" variant="outline" type="button" disabled={!draft?.trim() || saving || disabled} onClick={() => void save()}>
-        {saving ? 'Saving…' : 'Save API key'}
-      </Button>
-      {notice && <p role={notice.error ? 'alert' : 'status'}
-        className={notice.error ? 'break-words text-xs text-danger-text' : 'text-xs text-success-text'}>{notice.text}</p>}
-    </div>
+    <form className="space-y-2" onSubmit={(event) => {
+      event.preventDefault();
+      try {
+        saveGeminiKey(key, userId);
+        setKey(key.trim());
+        setNotice({ message: key.trim() ? 'Gemini API key saved.' : 'Gemini API key removed.' });
+      } catch {
+        setNotice({ message: 'Browser storage is unavailable. Allow site storage to save your key.', error: true });
+      }
+    }}>
+      <label className="block text-sm font-semibold">
+        Gemini API key
+        <Input className="mt-1" type={visible ? 'text' : 'password'} value={key} disabled={disabled}
+          autoComplete="off" spellCheck={false} onChange={(event) => {
+            setKey(event.target.value);
+            setNotice(undefined);
+          }} />
+      </label>
+      <p className="text-xs text-text-secondary">Optional. A saved key stays in this browser and is sent directly to Google.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" disabled={disabled}>Save key</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setVisible(!visible)}>
+          {visible ? 'Hide key' : 'Show key'}
+        </Button>
+      </div>
+      {notice && <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'text-sm text-danger-text' : 'text-sm text-success-text'}>
+        {notice.message}
+      </p>}
+    </form>
   );
 }

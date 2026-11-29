@@ -1,8 +1,15 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { ThemeProvider } from '@/store/ThemeContext';
-import { AccountProvider, useAccountStatus } from '@/store/AccountContext';
+import { AccountProvider, useAccountRecovery, useAccountStatus } from '@/store/AccountContext';
+import { WorkspaceLoading } from '@/components/auth/WorkspaceLoading';
+import { Button } from '@/components/ui/Primitives';
+
 const LandingPage = lazy(async () => ({
   default: (await import('@/components/landing/LandingPage')).LandingPage,
+}));
+
+const OwnerFeedback = lazy(async () => ({
+  default: (await import('@/components/feedback/OwnerFeedback')).OwnerFeedback,
 }));
 
 const AuthView = lazy(async () => ({
@@ -24,21 +31,27 @@ const authCallback = ['code', 'token_hash', 'error', 'error_code'].some((key) =>
 
 function AppRoutes() {
   const status = useAccountStatus();
+  const recovery = useAccountRecovery();
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  const owner = path === '/owner';
   const home = path === '/' && !authCallback;
 
   useEffect(() => {
-    if (!home && status === 'signed-in' && path !== '/app') {
+    if (!home && !owner && status === 'signed-in' && path !== '/app') {
       window.history.replaceState(window.history.state, '', '/app');
     }
-  }, [home, path, status]);
+  }, [home, owner, path, status]);
 
   if (home) {
     return <Suspense fallback={null}><LandingPage signedIn={status === 'signed-in'} local={status === 'local'} /></Suspense>;
   }
-  if (status === 'loading') return <p role="status" className="p-8 text-text-secondary">Checking sign-in…</p>;
-  return <Suspense fallback={<p role="status" className="p-8 text-text-secondary">Opening Schedular…</p>}>
-    {status === 'signed-out' ? <AuthView key={path} initiallyCreating={path === '/signup'} /> : <WorkspaceRoute />}
+  if (status === 'loading') {
+    return <WorkspaceLoading error={recovery?.error} retry={recovery?.retry}>
+      {recovery && <Button variant="ghost" onClick={() => void recovery.signOut().catch(() => recovery.retry())}>Sign out</Button>}
+    </WorkspaceLoading>;
+  }
+  return <Suspense fallback={<WorkspaceLoading />}>
+    {owner ? <OwnerFeedback /> : status === 'signed-out' ? <AuthView key={path} initiallyCreating={path === '/signup'} /> : <WorkspaceRoute />}
   </Suspense>;
 }
 

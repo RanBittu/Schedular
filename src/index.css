@@ -291,3 +291,45 @@
     grid-template-columns: minmax(8rem, 1fr) minmax(13rem, 1.35fr) auto;
   }
 }
+
+.workspace-loading { background-color: #fefae0; }
+:root[data-theme="dark"] .workspace-loading { background-color: #141712; }
+
+.quick-actions-items { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; }
+
+@media (width < 768px) {
+  .quick-actions-content {
+    display: grid;
+    grid-template-rows: 0fr;
+    visibility: hidden;
+    transition: grid-template-rows 180ms ease, visibility 180ms;
+  }
+  .quick-actions[data-open="true"] .quick-actions-content {
+    grid-template-rows: 1fr;
+    visibility: visible;
+  }
+  .quick-actions-items {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    min-height: 0;
+    overflow: hidden;
+    padding-inline: 2px;
+  }
+  .quick-actions[data-open="true"] .quick-actions-items { padding-block: .5rem .125rem; }
+  .quick-actions-items > :is(button, a),
+  .quick-actions-items > div > button {
+    width: 100%;
+    justify-content: flex-start;
+    padding-inline: .625rem;
+    border-radius: .75rem;
+    text-align: left;
+    font-size: .8125rem;
+  }
+  .quick-actions-items svg { flex-shrink: 0; }
+  .quick-actions-items input[type="date"] { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quick-actions-content, .quick-actions button svg { transition: none; }
+}

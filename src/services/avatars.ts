@@ -2,20 +2,31 @@ import type { Account } from '@/services/cloud';
 
 export const avatarBucket = 'avatars';
 
+export function ownAvatarPath(avatar: string, userId: string) {
+  const projectUrl = import.meta.env.VITE_SUPABASE_URL?.trim().replace(/\/$/, '');
+  const legacyPrefix = `${projectUrl}/storage/v1/object/public/${avatarBucket}/`;
+  const path = projectUrl && avatar.startsWith(legacyPrefix) ? avatar.slice(legacyPrefix.length) : avatar;
+  if (path.startsWith(`${userId}/`) && /^[\w.-]+\.(webp|jpe?g|png)$/i.test(path.slice(userId.length + 1))) return path;
+}
+
+function avatarDataUrl(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Could not save this photo.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export async function saveAvatarPhoto(blob: Blob, account?: Account): Promise<string> {
-  if (!account) {
-    return new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error('Could not save this photo.'));
-      reader.readAsDataURL(blob);
-    });
+  if (account) {
+    const extension = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
+    const path = `${account.session.user.id}/avatar-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${extension}`;
+    const bucket = account.client.storage.from(avatarBucket);
+    const { error } = await bucket.upload(path, blob, { contentType: blob.type }).catch(() => ({ error: true }));
+    if (!error) return path;
   }
-  const extension = blob.type === 'image/webp' ? 'webp' : 'jpg';
-  const path = `${account.session.user.id}/${crypto.randomUUID()}.${extension}`;
-  const { error } = await account.client.storage.from(avatarBucket).upload(path, blob, { contentType: blob.type });
-  if (error) throw new Error(error.message);
-  return path;
+  return avatarDataUrl(blob);
 }
 
 export async function removeAccountAvatars({ client, session }: Account) {

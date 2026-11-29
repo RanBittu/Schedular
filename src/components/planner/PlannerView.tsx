@@ -1,3 +1,6 @@
+import { DateOrderButton } from '@/components/ui/DateOrderButton';
+import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
+import { QuickActions } from '@/components/ui/QuickActions';
 import React, { useMemo, useState } from 'react';
 import {
   Check,
@@ -16,9 +19,10 @@ import {
 import { useScheduler } from '@/store/SchedulerContext';
 import { Badge, Button, Card, Input, Modal } from '@/components/ui/Primitives';
 import { SubjectSelect } from '@/components/ui/SubjectSelect';
-import { formatDisplayDate, getDayName, toIsoDate } from '@/utils/dateUtils';
+import { addDays, formatDisplayDate, getDayName, toIsoDate } from '@/utils/dateUtils';
 import { subjectKey } from '@/services/subjectCategories';
 import { cn } from '@/utils/cn';
+import type { TaskCompletionStatus } from '@/types/scheduler';
 
 interface PlannerViewProps {
   onOpenPdfImport: () => void;
@@ -50,6 +54,9 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
     deleteStudyDay,
   } = useScheduler();
 
+  const [sessionFilter, setSessionFilter] = useState<'all' | Exclude<TaskCompletionStatus, 'holiday'>>('all');
+  const [allDates, setAllDates] = useState(false);
+  const [newestFirst, setNewestFirst] = useState(false);
   const [localSearch, setLocalSearch] = useState('');
   const [selectedSubject, setSubjectFilter] = useState('');
   const [addOpen, setAddOpen] = useState(false);
@@ -69,15 +76,20 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
   const filteredDays = useMemo(() => {
     return studentStudyDays.filter((item) => {
       if (subjectFilter && subjectKey(item.subject) !== subjectKey(subjectFilter)) return false;
-      if (item.date !== selectedDate) return false;
+      if (!allDates && item.date !== selectedDate) return false;
 
       if (effectiveQuery) {
         const hay = `${item.topic} ${item.subject || 'Uncategorized'} ${item.day} ${item.date}`.toLowerCase();
         if (!hay.includes(effectiveQuery)) return false;
       }
       return true;
-    });
-  }, [studentStudyDays, subjectFilter, selectedDate, effectiveQuery]);
+    }).sort((a, b) => newestFirst ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date));
+  }, [studentStudyDays, subjectFilter, selectedDate, effectiveQuery, allDates, newestFirst]);
+
+  const sessions = filteredDays.filter(({ status }) => status !== 'holiday');
+  const visibleDays = sessionFilter === 'all' ? filteredDays : sessions.filter(({ status }) => status === sessionFilter);
+  const complete = sessions.filter(({ status }) => status === 'completed').length;
+  const pending = sessions.filter(({ status }) => status === 'pending').length;
 
   const dateCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -86,6 +98,11 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
     });
     return counts;
   }, [studentStudyDays]);
+
+  const moveDate = (offset: number) => {
+    setSelectedDate(toIsoDate(addDays(new Date(`${selectedDate}T12:00:00`), offset)));
+    setAllDates(false);
+  };
 
   const openAddModalForDate = (dateIso: string = toIsoDate(new Date())) => {
     setNewDate(dateIso);
@@ -136,11 +153,11 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
             {useCase === 'study' ? 'Daily Study Planner' : workspaceLabels.planner}
           </h1>
           <p className="text-sm text-[#6B705C] dark:text-text-secondary mt-0.5">
-            Review the day’s schedule and mark each session as you go.
+            Review your schedule and mark each session as you go.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <QuickActions>
           {pdfEnabled && <Button variant="primary" onClick={onOpenPdfImport}>
             <Upload className="h-4 w-4" />
             Import Schedule PDF
@@ -152,8 +169,19 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
             <Plus className="h-4 w-4" />
             {useCase === 'study' ? 'Add Study Day' : 'Add Session'}
           </Button>
-        </div>
+        </QuickActions>
       </div>
+
+      <MetricGrid>
+        <MetricTile label="Sessions" value={sessions.length}
+          onClick={() => setSessionFilter('all')} active={sessionFilter === 'all'} />
+        <MetricTile label="Completed" value={complete} valueClassName="text-success-text"
+          onClick={() => setSessionFilter('completed')} active={sessionFilter === 'completed'} />
+        <MetricTile label="Pending" value={pending}
+          onClick={() => setSessionFilter('pending')} active={sessionFilter === 'pending'} />
+        <MetricTile label="Incomplete" value={sessions.length - complete - pending} valueClassName="text-danger-text"
+          onClick={() => setSessionFilter('incomplete')} active={sessionFilter === 'incomplete'} />
+      </MetricGrid>
 
       {importToast && (
         <div className="flex items-center gap-2 rounded-2xl border border-[#CCD5AE] bg-[#E9EDC9] px-4 py-3 text-xs font-semibold text-[#2B2D26] dark:text-text-primary dark:bg-success-bg dark:border-border-subtle">
@@ -166,9 +194,14 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
       <Card className="p-4 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1 rounded-full border border-[#E5DEC9] bg-[#FEFAE0] p-1 dark:border-border-subtle dark:bg-bg-elevated">
-            <button type="button" onClick={() => setSelectedDate(toIsoDate(new Date(new Date(`${selectedDate}T00:00:00`).getTime() - 86400000)))} className="rounded-full p-2 text-[#6B705C] hover:bg-[#E9EDC9] dark:text-text-secondary dark:hover:bg-border-subtle" aria-label="Previous day"><ChevronLeft className="h-4 w-4" /></button>
-            <input type="date" value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} className="bg-transparent px-2 py-1 text-xs font-bold text-[#2B2D26] focus:outline-none dark:text-text-primary" aria-label="Selected planner date" />
-            <button type="button" onClick={() => setSelectedDate(toIsoDate(new Date(new Date(`${selectedDate}T00:00:00`).getTime() + 86400000)))} className="rounded-full p-2 text-[#6B705C] hover:bg-[#E9EDC9] dark:text-text-secondary dark:hover:bg-border-subtle" aria-label="Next day"><ChevronRight className="h-4 w-4" /></button>
+            <button type="button" onClick={() => moveDate(-1)} className="rounded-full p-2 text-[#6B705C] hover:bg-[#E9EDC9] dark:text-text-secondary dark:hover:bg-border-subtle" aria-label="Previous day"><ChevronLeft className="h-4 w-4" /></button>
+            <input type="date" value={selectedDate} onChange={(event) => { if (event.target.value) setSelectedDate(event.target.value); setAllDates(false); }} className="bg-transparent px-2 py-1 text-xs font-bold text-[#2B2D26] focus:outline-none dark:text-text-primary" aria-label="Selected planner date" />
+            <button type="button" onClick={() => moveDate(1)} className="rounded-full p-2 text-[#6B705C] hover:bg-[#E9EDC9] dark:text-text-secondary dark:hover:bg-border-subtle" aria-label="Next day"><ChevronRight className="h-4 w-4" /></button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant={allDates ? 'secondary' : 'outline'}
+              aria-pressed={allDates} onClick={() => setAllDates(!allDates)}>All dates</Button>
+            {allDates && <DateOrderButton newestFirst={newestFirst} onToggle={() => setNewestFirst(!newestFirst)} />}
           </div>
           <div className="relative flex-1 min-w-0 basis-full sm:basis-56 max-w-md">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B705C] dark:text-text-secondary" />
@@ -211,7 +244,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
           <table role="table" className="tracker-table w-full text-left text-sm">
             <thead role="rowgroup" className="bg-[#FAEDCD]/65 text-xs font-bold uppercase tracking-wider text-[#6B705C] border-b border-[#EDE6D0] dark:bg-bg-elevated dark:text-text-secondary dark:border-border-subtle">
               <tr role="row">
-                <th scope="col" role="columnheader" className="px-4 py-3.5">Selected Day</th>
+                <th scope="col" role="columnheader" className="px-4 py-3.5">Date</th>
                 <th scope="col" role="columnheader" className="px-4 py-3.5">{workspaceLabels.category}</th>
                 <th scope="col" role="columnheader" className="px-4 py-3.5">{workspaceLabels.topic}</th>
                 {reviewEnabled && <th scope="col" role="columnheader" className="px-4 py-3.5">{workspaceLabels.review}</th>}
@@ -221,14 +254,14 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
               </tr>
             </thead>
             <tbody role="rowgroup" className="divide-y divide-[#EDE6D0] dark:divide-border-subtle">
-              {filteredDays.length === 0 ? (
+              {visibleDays.length === 0 ? (
                 <tr role="row">
                   <td role="cell" colSpan={reviewEnabled ? 7 : 6} className="px-6 py-12 text-center text-sm text-[#6B705C] dark:text-text-secondary">
-                    Nothing is scheduled for {formatDisplayDate(selectedDate)}. Add a session or choose another day.
+                    {allDates || sessionFilter !== 'all' ? 'No sessions match these filters.' : `Nothing is scheduled for ${formatDisplayDate(selectedDate)}. Add a session or choose another day.`}
                   </td>
                 </tr>
               ) : (
-                filteredDays.map((item) => {
+                visibleDays.map((item) => {
                   const subjStyle = subjectStyle(item.subject);
                   const isCompleted = item.status === 'completed';
                   const isIncomplete = item.status === 'incomplete';

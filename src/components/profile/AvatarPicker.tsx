@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Camera, Cat, Coffee, Flower2, Ghost, Leaf, Mountain, Orbit, Sprout, Sun, Bot } from 'lucide-react';
 import { useAccount } from '@/store/AccountContext';
-import { avatarBucket, saveAvatarPhoto } from '@/services/avatars';
+import { avatarBucket, ownAvatarPath, saveAvatarPhoto } from '@/services/avatars';
 import { Button, Modal } from '@/components/ui/Primitives';
 import { cn } from '@/utils/cn';
 
@@ -33,7 +33,8 @@ export function ProfileAvatar({ avatar, initials, background, className }: {
   const accountId = account?.session.user.id;
   const illustration = illustrations.find(({ id }) => id === avatar);
   const local = typeof avatar === 'string' && /^data:image\/(webp|jpeg|png);base64,/.test(avatar) ? avatar : undefined;
-  const cloud = typeof avatar === 'string' && accountId && avatar.startsWith(`${accountId}/`) ? avatar : undefined;
+  const cloud = typeof avatar === 'string' && accountId ? ownAvatarPath(avatar, accountId) : undefined;
+  const [failedSource, setFailedSource] = useState<string>();
   const [photo, setPhoto] = useState<{ source: Blob | string; url: string }>();
   const Icon = illustration?.Icon;
 
@@ -47,9 +48,9 @@ export function ProfileAvatar({ avatar, initials, background, className }: {
       setPhoto({ source, url });
     };
     if (avatar instanceof Blob) show(avatar, avatar);
-    else if (client && cloud) void client.storage.from(avatarBucket).download(cloud).then(({ data }) => {
-      if (data) show(data, cloud);
-    });
+    else if (client && cloud && typeof avatar === 'string') void client.storage.from(avatarBucket).download(cloud).then(({ data }) => {
+      if (data && ['image/webp', 'image/jpeg', 'image/png'].includes(data.type)) show(data, avatar);
+    }).catch(() => { /* Keep the initials visible. */ });
     return () => { active = false; if (url) URL.revokeObjectURL(url); };
   }, [avatar, client, cloud]);
 
@@ -58,12 +59,12 @@ export function ProfileAvatar({ avatar, initials, background, className }: {
     backgroundColor: illustration?.bg ?? background,
     color: illustration?.ink ?? '#2B2D26',
   }}>
-    {source ? <img src={source} alt="" /> : Icon ? <Icon strokeWidth={1.85} /> : initials}
+    {source && source !== failedSource ? <img key={source} src={source} alt="" onError={() => setFailedSource(source)} /> : Icon ? <Icon strokeWidth={1.85} /> : initials}
   </span>;
 }
 
 const cropSize = 272;
-const outputSize = 384;
+const outputSize = 256;
 
 export function AvatarPicker({ value, onChange, initials, background }: {
   value: AvatarDraft; onChange: (value: AvatarDraft) => void; initials: string; background: string;
@@ -86,8 +87,8 @@ export function AvatarPicker({ value, onChange, initials, background }: {
   const load = async (file?: File) => {
     if (!file) return;
     setError('');
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 16 * 1024 * 1024) {
-      setError('Choose a PNG, JPG, or WebP photo up to 16 MB.');
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setError('Choose a PNG, JPG, or WebP photo up to 5 MB.');
       return;
     }
     setPreparing(true);

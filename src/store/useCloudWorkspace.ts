@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { applyPatch, decodeWorkspace, diffWorkspace, encodeWorkspace, readWorkspace, writeWorkspace, type Account, type Workspace } from '@/services/cloud';
+import { connectionTimeoutMs } from '@/components/auth/WorkspaceLoading';
 import type { SchedulerDatabase } from '@/types/scheduler';
 
 export function useCloudWorkspace({ client, session }: Account) {
@@ -7,6 +8,7 @@ export function useCloudWorkspace({ client, session }: Account) {
   const cacheKey = `scheduler_pending_v1:${userId}`;
   const [db, setDbState] = useState<SchedulerDatabase | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [connectionError, setConnectionError] = useState<string>();
   const [status, setStatus] = useState('Connecting to cloud…');
   const base = useRef<Workspace>(encodeWorkspace(null));
   const current = useRef<SchedulerDatabase | null>(null);
@@ -36,7 +38,12 @@ export function useCloudWorkspace({ client, session }: Account) {
       if (pullNeeded.current || !bootstrapped.current) {
         pullNeeded.current = false;
         // The read RPC returns an empty workspace for new accounts. The first save creates the profile.
-        const remote = await readWorkspace(client);
+        const connection = !bootstrapped.current ? new AbortController() : undefined;
+        const timer = connection && window.setTimeout(() => connection.abort(), connectionTimeoutMs);
+        const remote = await readWorkspace(client, connection?.signal).catch((error: unknown) => {
+          if (connection?.signal.aborted) throw new Error('The workspace took too long to load. Check your connection and try again.');
+          throw error;
+        }).finally(() => window.clearTimeout(timer));
         if (!mounted.current) return false;
         let changes = diffWorkspace(base.current, encodeWorkspace(current.current));
         if (!bootstrapped.current) {
@@ -73,8 +80,10 @@ export function useCloudWorkspace({ client, session }: Account) {
     } catch (error) {
       pullNeeded.current = true;
       if (mounted.current) {
-        setStatus(error && typeof error === 'object' && 'message' in error
-          ? String(error.message) : 'Cloud sync failed. Retry when connected.');
+        const message = error && typeof error === 'object' && 'message' in error
+          ? String(error.message) : 'Cloud sync failed. Retry when connected.';
+        setStatus(message);
+        if (!bootstrapped.current) setConnectionError(message);
       }
       return false;
     }
@@ -137,6 +146,6 @@ export function useCloudWorkspace({ client, session }: Account) {
     if (hasChanges() || inFlight.current) await flush();
     return !hasChanges();
   };
-  const retry = () => { pullNeeded.current = true; void flush(); };
-  return { db, setDb, loaded, status, initialize, retry, syncBeforeSignOut };
+  const retry = () => { setConnectionError(undefined); pullNeeded.current = true; void flush(); };
+  return { db, setDb, loaded, status, connectionError, initialize, retry, syncBeforeSignOut };
 }

@@ -78,7 +78,7 @@ export function Sidebar({ mobileOpen, onCloseMobile, onOpenPdfImport }: SidebarP
         <div className={cn('flex items-center mb-6', compact ? 'flex-col gap-2' : 'justify-between px-2')}>
           <a
             href={account ? '/app' : '/'}
-            aria-label={account ? 'Scheduler dashboard' : 'Scheduler home'}
+            aria-label={account ? 'Schedular dashboard' : 'Schedular home'}
             className="flex items-center gap-2.5"
             onClick={(event) => {
               if (!account || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -89,7 +89,7 @@ export function Sidebar({ mobileOpen, onCloseMobile, onOpenPdfImport }: SidebarP
             <SchedulerLogo size={40} />
             {!compact && <div>
               <span className="text-lg font-extrabold tracking-tight text-[#2B2D26] dark:text-text-primary">
-                Scheduler
+                Schedular
               </span>
               <p className="text-[11px] font-medium text-[#6B705C] dark:text-text-secondary -mt-0.5">
                 {workspaceLabels.label}
