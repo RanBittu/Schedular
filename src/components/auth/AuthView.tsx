@@ -5,6 +5,7 @@ import { supabase } from '@/services/cloud';
 import { useTheme } from '@/store/ThemeContext';
 import { Button, Card, Input } from '@/components/ui/Primitives';
 import { SchedulerLogo } from '@/components/ui/SchedulerLogo';
+import { HomeLink } from '@/components/ui/HomeLink';
 
 export function AuthView({ initiallyCreating = false }: { initiallyCreating?: boolean }) {
   const { isDark, toggleTheme } = useTheme();
@@ -109,9 +110,12 @@ export function AuthView({ initiallyCreating = false }: { initiallyCreating?: bo
         {isDark ? <Sun size={16} /> : <Moon size={16} />}
       </Button>
       <Card className="w-full max-w-md space-y-5 p-6 sm:p-8">
-        <a href="/" className="inline-flex items-center gap-2 text-sm font-bold">
-          <SchedulerLogo size={26} /> Scheduler
-        </a>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2 text-sm font-bold">
+            <SchedulerLogo size={26} /> Scheduler
+          </div>
+          <HomeLink />
+        </div>
         <h1 className="text-2xl font-extrabold">{create ? 'Create account' : 'Log in'}</h1>
         <form noValidate className="space-y-3" onSubmit={(event) => void submit(event)}>
           {create && <label className="block text-sm font-semibold">Name<Input className="mt-1" autoComplete="name" required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} /></label>}

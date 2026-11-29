@@ -1,6 +1,7 @@
 import { CalendarRange, ListTodo, Plus, Timer, Upload } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Button, Card } from '@/components/ui/Primitives';
+import { HomeLink } from '@/components/ui/HomeLink';
 import { CheckInStreak } from './CheckInStreak';
 import { KpiBentoRow } from './KpiBentoRow';
 import { WeeklyCalendarStrip } from './WeeklyCalendarStrip';
@@ -39,6 +40,7 @@ export function DashboardView({ onOpenPdfImport, onOpenWeeklyPlanner }: Dashboar
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <HomeLink />
           {pdfEnabled && <Button variant="primary" onClick={onOpenPdfImport}>
             <Upload className="h-4 w-4" />
             Import Schedule PDF
