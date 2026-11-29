@@ -1,10 +1,27 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Pause, Play, RotateCcw, TimerReset } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Button, Card, Select } from '@/components/ui/Primitives';
 
 import { focusDuration, formatDuration, formatElapsed, sessionSeconds } from '@/services/focusTime';
 import { DurationFields } from './DurationFields';
+
+function playCompletionChime(audio: AudioContext) {
+  const start = audio.currentTime;
+  [523.25, 659.25, 783.99].forEach((frequency, index) => {
+    const note = audio.createOscillator();
+    const volume = audio.createGain();
+    const at = start + index * 0.14;
+    note.frequency.value = frequency;
+    volume.gain.setValueAtTime(0, at);
+    volume.gain.linearRampToValueAtTime(0.14, at + 0.025);
+    volume.gain.exponentialRampToValueAtTime(0.001, at + 0.38);
+    note.connect(volume).connect(audio.destination);
+    note.onended = () => { note.disconnect(); volume.disconnect(); };
+    note.start(at);
+    note.stop(at + 0.4);
+  });
+}
 
 export function FocusTimerView({ visible }: { visible: boolean }) {
   const { studentStudyDays, today, studentFocusSessions, db, categories, subjectOptions, workspaceLabels, updateSettings, recordFocusSession } = useScheduler();
@@ -21,6 +38,22 @@ export function FocusTimerView({ visible }: { visible: boolean }) {
   const running = deadline !== undefined;
   const [runningCategory, setRunningCategory] = useState<string>();
   const [appliedDefault, setAppliedDefault] = useState(defaultSeconds);
+  const audioRef = useRef<AudioContext>();
+
+  useEffect(() => () => {
+    const audio = audioRef.current;
+    audioRef.current = undefined;
+    if (audio && audio.state !== 'closed') void audio.close().catch(() => {});
+  }, []);
+
+  const prepareAudio = () => {
+    try {
+      const audio = audioRef.current ??= new AudioContext();
+      if (audio.state !== 'running') void audio.resume().catch(() => {});
+    } catch {
+      // Audio may be unavailable, but the timer can still run and log sessions.
+    }
+  };
 
   useEffect(() => {
     if (defaultSeconds === appliedDefault || running) return;
@@ -46,6 +79,7 @@ export function FocusTimerView({ visible }: { visible: boolean }) {
     setSecondsLeft(duration);
     recordFocusSession(categories.find(({ id }) => id === runningCategory)?.name ?? '', duration);
     setRunningCategory(undefined);
+    if (audioRef.current?.state === 'running') playCompletionChime(audioRef.current);
   }, [categories, duration, recordFocusSession, running, runningCategory, secondsLeft]);
 
   const applyDuration = (event: FormEvent) => {
@@ -92,6 +126,7 @@ export function FocusTimerView({ visible }: { visible: boolean }) {
               type="button"
               onClick={() => {
                 if (deadline === undefined) {
+                  prepareAudio();
                   setRunningCategory(categories.find(({ name }) => name === focusSubject)?.id);
                   setDeadline(Date.now() + secondsLeft * 1000);
                 }
@@ -115,22 +150,24 @@ export function FocusTimerView({ visible }: { visible: boolean }) {
               <RotateCcw className="h-5 w-5" />
             </button>
           </div>
-          <p className="mt-4 text-xs font-semibold text-[#6B705C] dark:text-text-secondary">{sessions} completed {sessions === 1 ? 'session' : 'sessions'} this visit</p>
+          <p role="status" className="mt-4 text-xs font-semibold text-[#6B705C] dark:text-text-secondary">{sessions} completed {sessions === 1 ? 'session' : 'sessions'} this visit</p>
         </div>
 
-        <form onSubmit={applyDuration} className="mx-auto mt-5 grid max-w-xl gap-3 rounded-2xl bg-[#FAEDCD]/55 p-3 dark:bg-bg-elevated sm:mt-9 sm:grid-cols-2 sm:p-4">
-          <label className="min-w-0 text-xs font-bold">
-            Focus {workspaceLabels.category.toLowerCase()}
-            <Select className="mt-1.5" disabled={running} value={focusSubject} onChange={(event) => setSelected(event.target.value)}>
-              {!subjectOptions.length && <option value="">Uncategorized</option>}
-              {subjectOptions.map((subject) => <option key={subject}>{subject}</option>)}
-            </Select>
-          </label>
-          <DurationFields value={inputSeconds} onChange={setInputSeconds} />
-          <Button type="submit" variant="secondary" className="sm:col-span-2 sm:justify-self-end" disabled={!inputSeconds}><TimerReset className="h-4 w-4" />Set timer</Button>
+        <form onSubmit={applyDuration} className="focus-timer-form mx-auto mt-5 max-w-2xl rounded-2xl bg-[#FAEDCD]/55 p-3 dark:bg-bg-elevated sm:mt-7 sm:p-4">
+          <div className="focus-timer-fields grid items-end gap-3">
+            <label className="min-w-0 text-xs font-bold">
+              Focus {workspaceLabels.category.toLowerCase()}
+              <Select className="mt-1 block" disabled={running} value={focusSubject} onChange={(event) => setSelected(event.target.value)}>
+                {!subjectOptions.length && <option value="">Uncategorized</option>}
+                {subjectOptions.map((subject) => <option key={subject}>{subject}</option>)}
+              </Select>
+            </label>
+            <DurationFields value={inputSeconds} onChange={setInputSeconds} />
+            <Button type="submit" variant="secondary" disabled={!inputSeconds}><TimerReset className="h-4 w-4 shrink-0" />Set timer</Button>
+          </div>
         </form>
 
-        <div className="mx-auto mt-5 max-w-xl rounded-2xl border border-[#EDE6D0] p-4 dark:border-border-subtle">
+        <div className="mx-auto mt-5 max-w-2xl rounded-2xl border border-[#EDE6D0] p-4 dark:border-border-subtle">
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs font-bold uppercase tracking-wider text-[#6B705C] dark:text-text-secondary">Recent focus sessions</p>
             <p className="text-xs font-semibold text-[#3A422E] dark:text-success-text">

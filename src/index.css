@@ -284,3 +284,10 @@
 }
 
 @media (max-width: 375px) { .avatar-grid { grid-template-columns: repeat(4, minmax(0, 52px)); } }
+
+.focus-timer-form { container-type: inline-size; }
+@container (min-width: 32rem) {
+  .focus-timer-fields {
+    grid-template-columns: minmax(8rem, 1fr) minmax(13rem, 1.35fr) auto;
+  }
+}
