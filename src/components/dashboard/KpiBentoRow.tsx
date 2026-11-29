@@ -35,7 +35,7 @@ export function KpiBentoRow() {
         detail={hasPlanner && <Badge tone="terracotta" className="px-2 text-[11px]">{missedUncaught} missed {missedUncaught === 1 ? 'topic' : 'topics'}</Badge>} />
       <MetricTile label="Upcoming Tests" value={upcomingTestsNext7Days} onClick={() => setActiveView('tests')}
         detail={<Badge tone="bronze" className="px-2 text-[11px]">Next 7 days</Badge>}
-        className="bg-gradient-to-br from-bg-card to-bg-elevated" />
+        className={`bg-gradient-to-br from-bg-card to-bg-elevated ${hasPlanner ? '' : 'max-lg:col-span-full'}`} />
     </MetricGrid>
   );
 }

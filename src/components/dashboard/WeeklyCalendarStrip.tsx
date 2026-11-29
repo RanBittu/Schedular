@@ -24,13 +24,14 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
   const { studentStudyDays, today: todayIso, toggleTaskStatus, subjectOptions, subjectStyle, workspaceLabels, useCase } = useScheduler();
   const [selected, setSelectedSubject] = useState('');
   const [daySelection, setDaySelection] = useState('');
-  const selectedSubject = subjectOptions.includes(selected) ? selected : '';
-  const subjects = ['', ...subjectOptions];
-  const allCategories = `All ${workspaceLabels.categories.toLowerCase()}`;
+
+  const weekDates = useMemo(() => getWeekDates(new Date(`${todayIso}T00:00:00`)), [todayIso]);
+  const selectedSubject = subjectOptions.includes(selected) ? selected :
+    subjectOptions.find((subject) => studentStudyDays.some((item) =>
+      weekDates.includes(item.date) && subjectKey(item.subject) === subjectKey(subject))) ?? subjectOptions[0] ?? '';
 
   const weekDays = useMemo(() => {
-    const dates = getWeekDates(new Date(`${todayIso}T00:00:00`));
-    return dates.map((iso) => ({
+    return weekDates.map((iso) => ({
       iso,
       shortDay: getShortDayName(iso),
       dayNum: iso.slice(8, 10),
@@ -39,7 +40,7 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
         (d) => d.date === iso && (!selectedSubject || subjectKey(d.subject) === subjectKey(selectedSubject))
       ),
     }));
-  }, [studentStudyDays, todayIso, selectedSubject]);
+  }, [weekDates, studentStudyDays, todayIso, selectedSubject]);
 
   const selectedDate = weekDays.some(({ iso }) => iso === daySelection) ? daySelection : todayIso;
 
@@ -60,9 +61,9 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
 
       {subjectOptions.length > 0 && <FilterDropdown className="xl:hidden" label={workspaceLabels.category}
           value={selectedSubject} onChange={setSelectedSubject}
-          options={subjects.map((subj) => ({ value: subj, label: subj || allCategories }))} />}
+          options={subjectOptions.map((subj) => ({ value: subj, label: subj }))} />}
       <div className="hidden flex-wrap items-center gap-1.5 xl:flex" role="group" aria-label="Filter weekly schedule">
-        {subjects.map((subj) => (
+        {subjectOptions.map((subj) => (
           <button
             key={subj}
             aria-pressed={selectedSubject === subj}
@@ -75,7 +76,7 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
                 : 'bg-[#F6F1DF] text-[#6B705C] hover:bg-[#E9EDC9] hover:text-[#2B2D26] dark:bg-bg-elevated dark:text-text-secondary dark:hover:bg-border-subtle dark:hover:text-text-primary'
             )}
           >
-            {subj || allCategories}
+            {subj}
           </button>
         ))}
       </div>

@@ -15,7 +15,6 @@ export function TestPerformanceChart() {
   const [selectedSubject, setSubject] = useState('');
   const gradient = useId();
   const target = activeStudent.targetScore ?? 85;
-  const subjects = subjectOptions;
   const weakest = detectWeakestSubject(studentTests);
   const graded = studentTests.flatMap((test) => {
     const { status, marksObtained, maxMarks } = test;
@@ -30,7 +29,10 @@ export function TestPerformanceChart() {
       percent: Number((marksObtained / maxMarks * 100).toFixed(1)),
     }];
   });
-  const subject = graded.length && subjects.includes(selectedSubject) ? selectedSubject : '';
+  const scoredSubjects = new Set(graded.map((test) => subjectKey(test.subject)));
+  const subject = subjectOptions.includes(selectedSubject) ? selectedSubject :
+    subjectOptions.find((item) => scoredSubjects.has(subjectKey(item))) ?? subjectOptions[0] ?? '';
+  const weakestSubject = subjectOptions.find((item) => weakest && subjectKey(item) === subjectKey(weakest.subject));
   const data = (subject ? graded.filter((test) => subjectKey(test.subject) === subjectKey(subject)) : graded).slice(-7);
 
   return (
@@ -48,15 +50,15 @@ export function TestPerformanceChart() {
           </div>
           <Button size="sm" variant="outline" onClick={() => setActiveView('tests')}>Log Scores</Button>
         </div>
-        {graded.length > 0 && subjects.length > 0 && <>
+        {graded.length > 0 && subjectOptions.length > 0 && <>
           <FilterDropdown className="md:hidden" label="Subject"
             value={subject} onChange={setSubject}
-            options={['', ...subjects].map((item) => ({ value: item, label: item || 'All subjects' }))} />
+            options={subjectOptions.map((item) => ({ value: item, label: item }))} />
           <div className="hidden flex-wrap gap-1.5 md:flex" aria-label="Filter test scores by subject" role="group">
-            {['', ...subjects].map((item) => (
+            {subjectOptions.map((item) => (
               <Button key={item} size="sm" variant={item === subject ? 'primary' : 'outline'}
                 aria-pressed={item === subject} onClick={() => setSubject(item)}>
-                {item || 'All'}
+                {item}
               </Button>
             ))}
           </div>
@@ -68,12 +70,12 @@ export function TestPerformanceChart() {
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span><strong>Revision priority</strong> · {weakest.subject} · {weakest.averagePct}% average</span>
           </p>
-          <Button size="sm" variant="ghost" onClick={() => setSubject(subjects.find((item) => subjectKey(item) === subjectKey(weakest.subject)) ?? '')} disabled={!subjects.some((item) => subjectKey(item) === subjectKey(weakest.subject))}>Filter {weakest.subject}</Button>
+          {weakestSubject && <Button size="sm" variant="ghost" onClick={() => setSubject(weakestSubject)}>Filter {weakest.subject}</Button>}
         </div>
       )}
       {data.length === 0 ? (
         <p className="rounded-xl bg-bg-elevated px-3 py-4 text-sm text-text-secondary">
-          {subject ? `No graded tests for ${subject} yet.` : 'Log a test score to start tracking your progress.'}
+          {graded.length > 0 && subject ? `No graded tests for ${subject} yet.` : 'Log a test score to start tracking your progress.'}
         </p>
       ) : (
         <div role="group" className="min-w-0" aria-label={`Test performance chart. Target ${target}%`}>
