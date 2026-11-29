@@ -17,10 +17,16 @@ function isPublicSupabaseKey(key: string) {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
-  const url = env.VITE_SUPABASE_URL?.trim();
-  const key = env.VITE_SUPABASE_ANON_KEY?.trim();
+  let url = env.VITE_SUPABASE_URL?.trim();
+  let key = env.VITE_SUPABASE_ANON_KEY?.trim();
   if (process.env.NETLIFY === 'true' && process.env.CONTEXT === 'production' && (!url || !key)) {
-    throw new Error('Production requires VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to enable sign-in.');
+    const defaultUrl = process.env.SCHEDULER_DEFAULT_SUPABASE_URL?.trim();
+    const defaultKey = process.env.SCHEDULER_DEFAULT_SUPABASE_ANON_KEY?.trim();
+    if (!defaultUrl || !defaultKey || (url && url !== defaultUrl) || (key && key !== defaultKey)) {
+      throw new Error('Production requires VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY from the same project.');
+    }
+    url = defaultUrl;
+    key = defaultKey;
   }
   if (url || key) {
     if (!url || !key || !isPublicSupabaseKey(key)) {

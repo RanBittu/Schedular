@@ -55,7 +55,7 @@ The `avatars` bucket is private. The app uploads to the signed-in user’s folde
 
 Connect the Netlify site to the `main` branch of `RanBittu/Schedular`. Netlify runs `npm run build` and publishes `dist/` using [netlify.toml](netlify.toml). Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Netlify with the **Builds** scope and **Production** deploy context. Netlify ships both values in the browser bundle. [Netlify environment variables](https://docs.netlify.com/build/environment-variables/overview/)
 
-Hosted production builds stop if either value is missing. The build injects only the two named public Supabase values. Keep Gemini and service-role keys in Supabase secrets. Any copy linked to a different Supabase project needs that project’s own URL and browser key.
+The Scheduler production build falls back to the public project pair in `netlify.toml` when the dashboard values are missing. A complete dashboard pair overrides the defaults. To switch projects, set both dashboard values together. The build injects only the two public values. Keep shared Gemini and service-role keys in Supabase secrets.
 
 ## Build locally and upload to Netlify manually
 
