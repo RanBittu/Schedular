@@ -1,7 +1,6 @@
 import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { DateOrderButton } from '@/components/ui/DateOrderButton';
 import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
-import { QuickActions } from '@/components/ui/QuickActions';
 import { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ListTodo, Plus, Trash2 } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
@@ -44,18 +43,16 @@ export function TodoView() {
           <h1 className="text-3xl font-extrabold">{!allDates && date === today ? `Today’s ${workspaceLabels.todos}` : workspaceLabels.todos}</h1>
           <p className="mt-1 text-sm text-text-secondary">{allDates ? 'All dates' : formatDisplayDate(date)}</p>
         </div>
-        <QuickActions>
+        <div role="group" aria-label="Task date navigation"
+          className="grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-1.5 md:flex md:w-auto md:flex-wrap md:gap-2">
           <Button aria-label="Previous day" size="sm" variant="outline" onClick={() => moveDate(-1)}><ChevronLeft size={16} /></Button>
-          <Input aria-label="Task date" type="date" value={date} className="w-auto" onChange={(event) => selectDate(event.target.value)} />
+          <Input aria-label="Task date" type="date" value={date} className="px-2 md:w-auto md:px-3.5" onChange={(event) => selectDate(event.target.value)} />
           <Button aria-label="Next day" size="sm" variant="outline" onClick={() => moveDate(1)}><ChevronRight size={16} /></Button>
           <Button size="sm" variant="outline" onClick={() => selectDate('')}>Today</Button>
-        </QuickActions>
+        </div>
       </header>
-      <div className="flex flex-wrap gap-2">
-        <FilterDropdown className="w-full md:hidden" label="Dates" value={allDates ? 'all' : 'selected'}
-          onChange={(value) => setAllDates(value === 'all')}
-          options={[{ value: 'selected', label: 'Selected date' }, { value: 'all', label: 'All dates' }]} />
-        <Button type="button" size="sm" className="hidden md:inline-flex" variant={allDates ? 'secondary' : 'outline'}
+      <div className="hidden flex-wrap gap-2 md:flex">
+        <Button type="button" size="sm" variant={allDates ? 'secondary' : 'outline'}
           aria-pressed={allDates} onClick={() => setAllDates(!allDates)}>All dates</Button>
         {allDates && <DateOrderButton newestFirst={newestFirst} onToggle={() => setNewestFirst(!newestFirst)} />}
       </div>
