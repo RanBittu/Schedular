@@ -34,6 +34,17 @@ export interface ArchivedPlannerSummary {
   };
 }
 
+export type UseCase = 'study' | 'work' | 'personal' | 'custom';
+
+export interface SubjectCategory {
+  id: string;
+  name: string;
+  color: string;
+  active: boolean;
+  code?: string;
+  defaultFor?: UseCase;
+}
+
 export interface StudentProfile {
   id: string;
   name: string;
@@ -41,6 +52,11 @@ export interface StudentProfile {
   email: string;
   initials: string;
   avatarBg: string;
+  /** Illustrated ID, browser-local image, or private Storage object path. */
+  avatar?: string | null;
+  useCase?: UseCase;
+  categoryModes?: UseCase[];
+  academicPdf?: boolean;
   targetAttendance: number;
   targetScore?: number;
   targetExam?: string;
@@ -78,6 +94,7 @@ export interface TestRecord {
   id: string;
   studentId: string;
   studyDayId?: string; // Links back to StudyDayItem if synced from PDF/planner
+  kind?: 'review'; // Existing or untagged records are assessments.
   title: string;
   subject: SubjectName;
   date: string; // YYYY-MM-DD
@@ -102,6 +119,7 @@ export interface AppSettings {
   supabaseUrl: string;
   supabaseAnonKey: string;
   pomodoroMinutes: number;
+  pomodoroSeconds?: number;
   deepWorkMinutes: number;
   ai?: AiPreference;
   aiKeys?: Partial<Record<AiProvider, string>>;
@@ -113,6 +131,7 @@ export interface FocusSession {
   studentId: string;
   subject: SubjectName;
   durationMinutes: number;
+  durationSeconds?: number;
   completedAt: string;
 }
 
@@ -124,6 +143,7 @@ export interface SchedulerDatabase {
   tests: TestRecord[];
   focusSessions?: FocusSession[];
   todos?: TodoItem[];
+  userSubjects?: Record<string, SubjectCategory[]>;
   theme?: 'light' | 'dark';
   settings: AppSettings;
 }

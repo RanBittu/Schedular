@@ -1,8 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { defaultPreference } from '@/services/ai';
+import { getSubjectCatalog, rewriteSubjectReferences, subjectKey } from '@/services/subjectCategories';
+import { getUseCase } from '@/services/workspaceModes';
 import { defaultSettings } from '@/services/workspaceDefaults';
-import type { AppSettings, ArchivedPlannerSummary, AttendanceRecord, FocusSession, SchedulerDatabase, StudentProfile, StudyDayItem, TestRecord, TodoItem } from '@/types/scheduler';
+import type { AppSettings, ArchivedPlannerSummary, AttendanceRecord, FocusSession, SchedulerDatabase, StudentProfile, StudyDayItem, SubjectCategory, TestRecord, TodoItem } from '@/types/scheduler';
 
 const url = import.meta.env.VITE_SUPABASE_URL?.trim();
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
@@ -16,7 +18,11 @@ type Table = typeof tableNames[number];
 type Row = Record<string, unknown>;
 type Tables = Record<Table, Record<string, Row>>;
 export type Workspace = Tables & { revision: number; profile: Row };
-export type Patch = Partial<Record<Table, Record<string, Row | null>>> & { profile?: Row };
+type SubjectCatalogs = NonNullable<SchedulerDatabase['userSubjects']>;
+export type Patch = Partial<Record<Table, Record<string, Row | null>>> & {
+  profile?: Row;
+  subjectBase?: SubjectCatalogs;
+};
 
 function emptyTables(): Tables {
   return { student_profiles: {}, planners: {}, daily_tasks: {}, attendance: {}, tests: {}, todos: {}, focus_sessions: {} };
@@ -34,6 +40,7 @@ function publicSettings(settings: AppSettings) {
   return {
     ai: settings.ai ?? defaultPreference,
     pomodoroMinutes: settings.pomodoroMinutes,
+    ...(settings.pomodoroSeconds === undefined ? {} : { pomodoroSeconds: settings.pomodoroSeconds }),
     deepWorkMinutes: settings.deepWorkMinutes,
   };
 }
@@ -86,6 +93,8 @@ export function encodeWorkspace(db: SchedulerDatabase | null): Workspace {
       grade: active?.grade ?? null, targetExam: active?.targetExam ?? null, school: active?.school ?? null,
       plannerModes: active?.plannerModes ?? ['planner'], ...plannerFlags(active?.plannerModes), theme: db.theme ?? null,
       settings: publicSettings(db.settings),
+      use_case: getUseCase(active?.useCase), avatar_path: active?.avatar ?? null,
+      user_subjects: db.userSubjects ?? {},
     },
   };
 }
@@ -135,6 +144,7 @@ export function decodeWorkspace(workspace: Workspace): SchedulerDatabase | null 
   const activeStudentId = students.find((student) => student.id === profile.activeStudentId)?.id ?? students[0].id;
   return {
     students, activeStudentId, studyDays, attendanceRecords, tests,
+    userSubjects: profile.user_subjects as SchedulerDatabase['userSubjects'],
     todos: Object.values(workspace.todos) as unknown as TodoItem[],
     focusSessions: (Object.values(workspace.focus_sessions) as unknown as FocusSession[]).sort((a, b) => a.completedAt.localeCompare(b.completedAt)),
     settings: { ...defaultSettings, ...(profile.settings as Partial<AppSettings> | undefined) },
@@ -154,6 +164,18 @@ export function diffWorkspace(before: Workspace, after: Workspace): Patch {
   const patch: Patch = {};
   const profile = Object.fromEntries(Object.entries(after.profile).filter(([key, value]) => !same(before.profile[key], value)));
   if (Object.keys(profile).length) patch.profile = profile;
+  if (profile.user_subjects !== undefined) {
+    const prior = before.profile.user_subjects as SubjectCatalogs | undefined;
+    const next = profile.user_subjects as SubjectCatalogs;
+    const changed = [...new Set([...Object.keys(prior ?? {}), ...Object.keys(next)])]
+      .filter((id) => !same(prior?.[id], next[id]));
+    const legacy = changed.some((id) => !prior?.[id]) ? decodeWorkspace(before) : null;
+    patch.subjectBase = Object.fromEntries(changed.map((id) => {
+      const student = legacy?.students.find((item) => item.id === id);
+      const catalog = prior?.[id] ?? (legacy && student ? getSubjectCatalog(legacy, id, getUseCase(student.useCase)) : []);
+      return [id, catalog];
+    }));
+  }
   for (const table of tableNames) {
     const changed = Object.fromEntries([...new Set([...Object.keys(before[table]), ...Object.keys(after[table])])]
       .filter((key) => !same(before[table][key], after[table][key]))
@@ -163,18 +185,90 @@ export function diffWorkspace(before: Workspace, after: Workspace): Patch {
   return patch;
 }
 
-export function applyPatch(workspace: Workspace, patch: Patch): Workspace {
+function mergeCatalog(before: SubjectCategory[], local: SubjectCategory[], remote: SubjectCategory[]) {
+  const baseline = new Map(before.map((item) => [item.id, item]));
+  const localById = new Map(local.map((item) => [item.id, item]));
+  const remoteById = new Map(remote.map((item) => [item.id, item]));
+  const sharedOrder = (list: SubjectCategory[]) => list.map(({ id }) => id).filter((id) => baseline.has(id) && localById.has(id));
+  const order = same(sharedOrder(before), sharedOrder(local)) ? [...remote, ...local] : [...local, ...remote];
+  const ids = new Set(order.map(({ id }) => id));
+  const merged = [...ids].flatMap((id) => {
+    const from = baseline.get(id);
+    const here = localById.get(id);
+    const there = remoteById.get(id);
+    if (!here) return !from && there ? [there] : [];
+    if (!there) return from ? [] : [here];
+    if (!from) return [here];
+    const changes = Object.fromEntries(
+      Object.keys({ ...from, ...here }).flatMap((key) => {
+        const field = key as keyof SubjectCategory;
+        return same(from[field], here[field]) ? [] : [[field, here[field]]];
+      }),
+    );
+    return [{ ...there, ...changes }];
+  });
+  const names = new Set<string>();
+  return merged.filter(({ name }) => {
+    const key = subjectKey(name);
+    if (names.has(key)) return false;
+    names.add(key);
+    return true;
+  });
+}
+
+export function applyPatch(workspace: Workspace, patch: Patch, baseline?: Workspace): Workspace {
   const result = { ...workspace, profile: { ...workspace.profile, ...patch.profile } };
   for (const table of tableNames) {
     const changes = patch[table];
     if (!changes) continue;
     result[table] = { ...workspace[table] };
     for (const [id, row] of Object.entries(changes)) {
-      if (row === null) delete result[table][id];
-      else put(result[table], id, row);
+      if (row === null) {
+        delete result[table][id];
+        continue;
+      }
+      const before = baseline?.[table][id];
+      const remote = workspace[table][id];
+      if (before && !remote) continue;
+      const merged = before && remote
+        ? { ...remote, ...Object.fromEntries(Object.keys({ ...before, ...row })
+          .filter((key) => !same(before[key], row[key])).map((key) => [key, row[key]])) }
+        : row;
+      put(result[table], id, merged);
     }
   }
-  return result;
+
+  if (!patch.subjectBase || patch.profile?.user_subjects === undefined) return result;
+  const remote = workspace.profile.user_subjects as SubjectCatalogs | undefined;
+  const local = patch.profile.user_subjects as SubjectCatalogs;
+  const catalogs = { ...remote };
+  const renames: { studentId: string; names: string[]; to: string }[] = [];
+  for (const [studentId, before] of Object.entries(patch.subjectBase)) {
+    const here = local[studentId];
+    const there = remote?.[studentId];
+    if (!here) { delete catalogs[studentId]; continue; }
+    catalogs[studentId] = there ? mergeCatalog(before, here, there) : here;
+    for (const item of catalogs[studentId]) {
+      const prior = before.find(({ id }) => id === item.id);
+      const remoteItem = there?.find(({ id }) => id === item.id);
+      if (prior && prior.name !== item.name) {
+        renames.push({ studentId, names: [prior.name, ...(remoteItem ? [remoteItem.name] : [])], to: item.name });
+      }
+    }
+  }
+  result.profile.user_subjects = catalogs;
+  if (!renames.length) return result;
+  let decoded = decodeWorkspace(result);
+  if (!decoded) return result;
+  for (const { studentId, names, to } of renames) {
+    for (const old of new Set(names)) {
+      if (old === to || catalogs[studentId].some((category) => category.name === old)) continue;
+      decoded = rewriteSubjectReferences(decoded, studentId, old, to);
+    }
+  }
+  const encoded = encodeWorkspace(decoded);
+  return { ...result, daily_tasks: encoded.daily_tasks, planners: encoded.planners, tests: encoded.tests,
+    todos: encoded.todos, focus_sessions: encoded.focus_sessions };
 }
 
 export function importLocalWorkspace(destination: SchedulerDatabase, local: SchedulerDatabase, prefix: string): SchedulerDatabase {
@@ -188,6 +282,10 @@ export function importLocalWorkspace(destination: SchedulerDatabase, local: Sche
   }));
   return {
     ...destination,
+    userSubjects: { ...destination.userSubjects, ...Object.fromEntries([...source].flatMap((studentId) => {
+      const catalog = local.userSubjects?.[studentId];
+      return catalog ? [[id(studentId), catalog]] : [];
+    })) },
     students: [...destination.students, ...local.students.filter((student) => source.has(student.id)).map((student) => ({
       ...student, id: id(student.id), needsFirstPdfImport: undefined, archivedPlanners: student.archivedPlanners?.map((archive) => ({
         ...archive, id: id(archive.id),
@@ -211,7 +309,8 @@ export async function readWorkspace(client: SupabaseClient): Promise<Workspace> 
 }
 
 export async function writeWorkspace(client: SupabaseClient, revision: number, patch: Patch): Promise<{ conflict: boolean; workspace: Workspace }> {
-  const { data, error } = await client.rpc('scheduler_apply', { p_revision: revision, p_patch: patch });
+  const { subjectBase: _subjectBase, ...changes } = patch;
+  const { data, error } = await client.rpc('scheduler_apply', { p_revision: revision, p_patch: changes });
   if (error) throw error;
   return data;
 }

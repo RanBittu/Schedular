@@ -3,11 +3,10 @@ import { BookMarked, CalendarClock, CheckCircle2, RotateCcw } from 'lucide-react
 import { useScheduler } from '@/store/SchedulerContext';
 import { Badge, Card } from '@/components/ui/Primitives';
 import { formatShortDate, toIsoDate } from '@/utils/dateUtils';
-import { getSubjectBadgeStyle } from '@/utils/gradeUtils';
 import { cn } from '@/utils/cn';
 
 export function UpcomingAndCatchUpCard() {
-  const { studentTests, studentStudyDays, toggleCatchUpDone, setActiveView, plannerModes } =
+  const { studentTests, studentStudyDays, toggleCatchUpDone, setActiveView, plannerModes, workspaceLabels, useCase, subjectStyle } =
     useScheduler();
 
   const todayIso = toIsoDate(new Date());
@@ -15,10 +14,10 @@ export function UpcomingAndCatchUpCard() {
   const upcomingTests = useMemo(
     () =>
       studentTests
-        .filter((t) => t.status === 'pending' && t.date >= todayIso)
+        .filter((t) => (t.kind === 'review') === (useCase !== 'study') && t.status === 'pending' && t.date >= todayIso)
         .sort((a, b) => a.date.localeCompare(b.date))
         .slice(0, 4),
-    [studentTests, todayIso]
+    [studentTests, todayIso, useCase]
   );
 
   const catchUpQueue = useMemo(
@@ -40,10 +39,10 @@ export function UpcomingAndCatchUpCard() {
             </div>
             <div>
               <h2 className="text-sm font-bold text-[#2B2D26] dark:text-text-primary">
-                Upcoming Tests
+                {workspaceLabels.upcoming}
               </h2>
               <p className="text-[11px] text-[#6B705C] dark:text-text-secondary">
-                Next scheduled exams
+                {useCase === 'study' ? 'Next scheduled exams' : 'Next scheduled dates'}
               </p>
             </div>
           </div>
@@ -58,12 +57,12 @@ export function UpcomingAndCatchUpCard() {
 
         {upcomingTests.length === 0 ? (
           <p className="rounded-2xl bg-[#FEFAE0] dark:bg-bg-elevated px-3.5 py-3 text-xs text-[#6B705C] dark:text-text-secondary">
-            No upcoming tests scheduled. Add one in Test Tracker.
+            No upcoming entries. Add one in {workspaceLabels.tracker}.
           </p>
         ) : (
           <div className="space-y-2">
             {upcomingTests.map((test) => {
-              const style = getSubjectBadgeStyle(test.subject);
+              const style = subjectStyle(test.subject);
               return (
                 <div
                   key={test.id}
@@ -79,7 +78,7 @@ export function UpcomingAndCatchUpCard() {
                         {test.title}
                       </p>
                       <p className="text-[11px] text-[#6B705C] dark:text-text-secondary">
-                        {test.subject} • Due {formatShortDate(test.date)}
+                        {test.subject || 'Uncategorized'} · Due {formatShortDate(test.date)}
                       </p>
                     </div>
                   </div>
@@ -117,7 +116,7 @@ export function UpcomingAndCatchUpCard() {
         {catchUpQueue.length === 0 ? (
           <div className="flex items-center gap-2 rounded-2xl bg-[#E9EDC9]/55 dark:bg-success-bg px-3.5 py-3 text-xs font-medium text-[#3A422E] dark:text-success-text">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
-            All caught up! No missed chapters pending.
+            All caught up! No missed sessions pending.
           </div>
         ) : (
           <div className="space-y-2 max-h-44 overflow-y-auto pr-1">

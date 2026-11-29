@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CalendarDays, Check, Clock, Palmtree, X as XIcon } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Card } from '@/components/ui/Primitives';
 import { getShortDayName, getWeekDates, toIsoDate } from '@/utils/dateUtils';
-import { getSubjectBadgeStyle } from '@/utils/gradeUtils';
+import { subjectKey } from '@/services/subjectCategories';
 import { TaskCompletionStatus } from '@/types/scheduler';
 import { cn } from '@/utils/cn';
 
@@ -19,26 +19,13 @@ interface WeeklyCalendarStripProps {
 }
 
 export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStripProps) {
-  const { studentStudyDays, studentAttendance, toggleTaskStatus } = useScheduler();
+  const { studentStudyDays, studentAttendance, toggleTaskStatus, subjectOptions, subjectStyle, workspaceLabels, useCase } = useScheduler();
   const todayIso = toIsoDate(new Date());
 
-  const subjects = useMemo(() => {
-    const base = ['Maths', 'Science', 'Social Science', 'English', 'Hindi'];
-    const set = new Set<string>();
-    studentStudyDays.forEach((d) => {
-      if (d.subject) set.add(d.subject);
-    });
-    base.forEach((s) => set.add(s));
-    return Array.from(set);
-  }, [studentStudyDays]);
-
-  const [selectedSubject, setSelectedSubject] = useState<string>(() => subjects[0] ?? 'Maths');
-
-  useEffect(() => {
-    if (!subjects.includes(selectedSubject)) {
-      setSelectedSubject(subjects[0] ?? 'Maths');
-    }
-  }, [subjects, selectedSubject]);
+  const [selected, setSelectedSubject] = useState(() => subjectOptions[0] ?? '');
+  const selectedSubject = subjectOptions.includes(selected) ? selected : '';
+  const subjects = ['', ...subjectOptions];
+  const selectedLabel = selectedSubject || `All ${workspaceLabels.categories.toLowerCase()}`;
 
   const attendanceByDate = useMemo(
     () => new Map(studentAttendance.map((a) => [a.date, a.status])),
@@ -54,7 +41,7 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
       isToday: iso === todayIso,
       attendance: attendanceByDate.get(iso) ?? null,
       items: studentStudyDays.filter(
-        (d) => d.date === iso && d.subject === selectedSubject
+        (d) => d.date === iso && (!selectedSubject || subjectKey(d.subject) === subjectKey(selectedSubject))
       ),
     }));
   }, [studentStudyDays, attendanceByDate, todayIso, selectedSubject]);
@@ -68,10 +55,10 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
           </div>
           <div>
             <h2 className="text-base font-bold text-[#2B2D26] dark:text-text-primary">
-              Weekly Study Plan
+              {useCase === 'study' ? 'Weekly Study Plan' : 'Weekly Schedule'}
             </h2>
             <p className="text-xs text-[#6B705C] dark:text-text-secondary">
-              Viewing {selectedSubject} — click any dot to cycle Completed / Incomplete / Holiday
+              Viewing {selectedLabel} — click any dot to cycle Completed / Incomplete / Holiday
             </p>
           </div>
         </div>
@@ -89,6 +76,7 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
         {subjects.map((subj) => (
           <button
             key={subj}
+            aria-pressed={selectedSubject === subj}
             type="button"
             onClick={() => setSelectedSubject(subj)}
             className={cn(
@@ -98,12 +86,12 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
                 : 'bg-[#F6F1DF] text-[#6B705C] hover:bg-[#E9EDC9] hover:text-[#2B2D26] dark:bg-bg-elevated dark:text-text-secondary dark:hover:bg-border-subtle dark:hover:text-text-primary'
             )}
           >
-            {subj}
+            {subj || 'All'}
           </button>
         ))}
       </div>
 
-      <div role="region" aria-label="Weekly study days" tabIndex={0}
+      <div role="region" aria-label="Weekly schedule days" tabIndex={0}
         className="grid min-w-0 grid-cols-[repeat(7,minmax(7rem,1fr))] gap-2.5 overflow-x-auto overscroll-x-contain pb-2 focus-visible:outline-accent-primary">
         {weekDays.map((slot) => (
           <div
@@ -142,7 +130,7 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
             {slot.items.length > 0 ? (
               <div className="space-y-2 max-h-48 overflow-y-auto pr-0.5">
                 {slot.items.map((item) => {
-                  const badgeStyle = getSubjectBadgeStyle(item.subject);
+                  const badgeStyle = subjectStyle(item.subject);
                   return (
                     <div
                       key={item.id}
@@ -161,11 +149,11 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
                               className="h-1.5 w-1.5 shrink-0 rounded-full"
                               style={{ backgroundColor: badgeStyle.dot }}
                             />
-                            {item.subject}
+                            {item.subject || 'Uncategorized'}
                           </span>
                           {item.isTest && (
                             <span className="rounded-full bg-[#D4A373]/30 px-1.5 py-0.5 text-[9px] font-bold text-[#7D552D] dark:text-holiday-text dark:bg-[var(--accent-primary-tint)]">
-                              TEST
+                              {workspaceLabels.review.toUpperCase()}
                             </span>
                           )}
                         </div>
@@ -177,7 +165,7 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
                           }
                           title={`Status: ${item.status} (click to cycle)`}
                           className={cn(
-                            'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border',
+                            'flex size-8 shrink-0 items-center justify-center rounded-full border',
                             item.status === 'completed' &&
                               'border-[#5F6B4E] bg-[#CCD5AE] text-[#2B2D26] dark:border-success-text/50 dark:bg-success-bg dark:text-success-text',
                             item.status === 'incomplete' &&

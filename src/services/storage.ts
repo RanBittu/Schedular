@@ -42,6 +42,7 @@ export function loadLocalDatabase(): SchedulerDatabase | null {
 
     return {
       students: parsed.students,
+      userSubjects: parsed.userSubjects,
       activeStudentId: parsed.activeStudentId || parsed.students[0].id,
       studyDays: migratedStudyDays,
       attendanceRecords,

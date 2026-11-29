@@ -1,0 +1,144 @@
+import { useState, type FormEvent } from 'react';
+import { ArrowDown, ArrowUp, Eye, EyeOff, Pencil, Plus, RotateCcw, Tags, Trash2 } from 'lucide-react';
+import { Badge, Button, Card, Input, Modal, Select } from '@/components/ui/Primitives';
+import { useScheduler } from '@/store/SchedulerContext';
+import { countSubjectLinks, getSubjectCatalog, normalizeCategoryName, subjectColors, subjectKey } from '@/services/subjectCategories';
+import { plainText } from '@/utils/plainText';
+import type { SubjectCategory } from '@/types/scheduler';
+
+function CategoryEditor({ item, onSave, onCancel }: {
+  item?: SubjectCategory; onSave: (category: SubjectCategory) => string | undefined; onCancel?: () => void;
+}) {
+  const { workspaceLabels } = useScheduler();
+  const [name, setName] = useState(item?.name ?? '');
+  const [color, setColor] = useState(item?.color ?? subjectColors[0].hex);
+  const [code, setCode] = useState(item?.code ?? '');
+  const [error, setError] = useState('');
+  const noun = workspaceLabels.category.toLowerCase();
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    const nameValue = normalizeCategoryName(name);
+    if (!nameValue) { setError(`Enter a ${noun} name.`); return; }
+    const failure = onSave({
+      ...item, id: item?.id ?? crypto.randomUUID(), active: item?.active ?? true,
+      name: nameValue, color, code: plainText(code) || undefined,
+    });
+    setError(failure ?? '');
+    if (!failure && !item) { setName(''); setCode(''); }
+  };
+
+  return (
+    <form onSubmit={save} className="space-y-3 rounded-xl border border-border-subtle bg-bg-elevated p-3">
+      <div className="grid gap-2 sm:grid-cols-[2fr_1fr]">
+        <label className="min-w-0 text-xs font-semibold">{workspaceLabels.category} name
+          <Input className="mt-1" value={name} required maxLength={100} onChange={(event) => { setName(event.target.value); setError(''); }} />
+        </label>
+        <label className="min-w-0 text-xs font-semibold">Target or code (optional)
+          <Input className="mt-1" value={code} maxLength={60} onChange={(event) => setCode(event.target.value)} />
+        </label>
+      </div>
+      <fieldset>
+        <legend className="text-xs font-semibold">Badge color</legend>
+        <div className="flex flex-wrap gap-0.5">
+          {subjectColors.map(({ name: label, hex }) => <button type="button" aria-label={label} title={label} aria-pressed={color === hex}
+            className="grid size-11 place-items-center rounded-full hover:bg-bg-card" key={hex} onClick={() => setColor(hex)}>
+            <span className={`size-6 rounded-full border border-black/15 ${color === hex ? 'ring-2 ring-text-primary ring-offset-2 ring-offset-bg-elevated' : ''}`} style={{ backgroundColor: hex }} />
+          </button>)}
+        </div>
+      </fieldset>
+      {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={!normalizeCategoryName(name)}>{item ? 'Save changes' : <><Plus size={16} /> Add {workspaceLabels.category}</>}</Button>
+        {onCancel && <Button type="button" variant="outline" onClick={onCancel}>Cancel editing</Button>}
+      </div>
+    </form>
+  );
+}
+
+export function SubjectManager() {
+  const { activeStudent, db, categories, useCase, workspaceLabels, changeCategory } = useScheduler();
+  const [editing, setEditing] = useState<string>();
+  const [deleting, setDeleting] = useState<string>();
+  const [replacement, setReplacement] = useState('');
+  const [notice, setNotice] = useState('');
+  const selected = categories.find(({ id }) => id === deleting);
+  const links = selected ? countSubjectLinks(db, activeStudent.id, selected.name) : 0;
+  const noun = workspaceLabels.category.toLowerCase();
+  const catalog = getSubjectCatalog(db, activeStudent.id, useCase);
+  const alternatives = categories.filter((category) => category.id !== deleting && category.active);
+
+  const save = (category: SubjectCategory) => {
+    if (catalog.some((item) => item.id !== category.id && subjectKey(item.name) === subjectKey(category.name))) {
+      return `A ${noun} with this name already exists.`;
+    }
+    changeCategory({ type: 'save', category });
+    setNotice(editing === category.id ? `${category.name} updated.` : `${category.name} added.`);
+    if (editing === category.id) setEditing(undefined);
+  };
+
+  const remove = (replacementId?: string) => {
+    if (!selected) return;
+    changeCategory({ type: 'delete', id: selected.id, replacementId });
+    setNotice(`${selected.name} deleted.`);
+    setDeleting(undefined);
+  };
+
+  return (
+    <Card className="space-y-4 p-3 sm:p-5">
+      <h2 className="flex items-center gap-2 font-bold"><Tags size={18} className="text-accent-primary" />Manage {workspaceLabels.categories}</h2>
+      <p className="text-sm text-text-secondary">This order is used in planner filters and dropdowns. Hiding an entry keeps it in your history.</p>
+      <CategoryEditor onSave={save} />
+      <ul className="space-y-2">
+        {categories.map((item, index) => <li key={item.id} className="rounded-xl border border-border-subtle bg-bg-main p-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex min-w-0 flex-1 basis-28 items-center gap-2 px-1">
+              <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />
+              <div className="min-w-0">
+                <p className="break-words text-sm font-bold">{item.name}</p>
+                {item.code && <p className="break-words text-xs text-text-muted">{item.code}</p>}
+              </div>
+              <Badge tone={item.active ? 'sage' : 'neutral'} className="shrink-0">{item.active ? 'Active' : 'Hidden'}</Badge>
+            </div>
+            <div className="flex flex-wrap gap-0.5">
+              <Button type="button" size="sm" variant="ghost" aria-label={`Move ${item.name} up`} title="Move up" disabled={index === 0}
+                onClick={() => { changeCategory({ type: 'move', id: item.id, direction: -1 }); setNotice(`${item.name} moved up.`); }}><ArrowUp size={16} /></Button>
+              <Button type="button" size="sm" variant="ghost" aria-label={`Move ${item.name} down`} title="Move down" disabled={index === categories.length - 1}
+                onClick={() => { changeCategory({ type: 'move', id: item.id, direction: 1 }); setNotice(`${item.name} moved down.`); }}><ArrowDown size={16} /></Button>
+              <Button type="button" size="sm" variant="ghost" aria-label={`Edit ${item.name}`} title="Edit" aria-expanded={editing === item.id}
+                onClick={() => setEditing(editing === item.id ? undefined : item.id)}><Pencil size={16} /></Button>
+              <Button type="button" size="sm" variant="ghost" aria-label={`${item.active ? 'Hide' : 'Show'} ${item.name}`} title={item.active ? 'Hide' : 'Show'}
+                onClick={() => { changeCategory({ type: 'toggle', id: item.id }); setNotice(`${item.name} is now ${item.active ? 'hidden' : 'active'}.`); }}>{item.active ? <EyeOff size={16} /> : <Eye size={16} />}</Button>
+              <Button type="button" size="sm" variant="ghost" aria-label={`Delete ${item.name}`} title="Delete"
+                onClick={() => { setDeleting(item.id); setReplacement(''); }}><Trash2 size={16} className="text-danger-text" /></Button>
+            </div>
+          </div>
+          {editing === item.id && <div className="mt-2"><CategoryEditor item={item} onSave={save} onCancel={() => setEditing(undefined)} /></div>}
+        </li>)}
+      </ul>
+      <Button type="button" variant="outline" className="whitespace-normal" onClick={() => {
+        changeCategory({ type: 'restore' });
+        setNotice(`${workspaceLabels.defaults} restored.`);
+      }}><RotateCcw size={16} className="shrink-0" />Restore {workspaceLabels.defaults}</Button>
+      {notice && <p role="status" className="text-sm text-success-text">{notice}</p>}
+
+      {selected && <Modal open onClose={() => setDeleting(undefined)} title={`Delete ${selected.name}?`}>
+        <div className="space-y-4">
+          <p className="text-sm text-text-secondary">{links
+            ? `${links} linked ${links === 1 ? 'entry uses' : 'entries use'} this ${noun}. This can include schedule items, scores, archived planner entries, tasks, and focus sessions. Reassign them or delete them permanently.`
+            : `This ${noun} will be permanently removed.`}</p>
+          {links > 0 && alternatives.length > 0 && <label className="block text-sm font-semibold">Reassign linked entries to
+            <Select className="mt-1" value={replacement} onChange={(event) => setReplacement(event.target.value)}>
+              <option value="">Choose a {noun}</option>
+              {alternatives.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+            </Select>
+          </label>}
+          <div className="flex flex-wrap gap-2">
+            {links > 0 && alternatives.length > 0 && <Button type="button" disabled={!replacement} onClick={() => remove(replacement)}>Reassign and delete</Button>}
+            <Button type="button" variant="danger" onClick={() => remove()}>{links ? 'Delete with linked entries' : 'Delete permanently'}</Button>
+            <Button type="button" variant="outline" onClick={() => setDeleting(undefined)}>Cancel</Button>
+          </div>
+        </div>
+      </Modal>}
+    </Card>
+  );
+}

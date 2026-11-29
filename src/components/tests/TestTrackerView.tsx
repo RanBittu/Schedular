@@ -19,16 +19,17 @@ import { useScheduler } from '@/store/SchedulerContext';
 import { Badge, Button, Card, Input, Modal } from '@/components/ui/Primitives';
 import { SubjectSelect } from '@/components/ui/SubjectSelect';
 import { addDays, formatDisplayDate, toIsoDate } from '@/utils/dateUtils';
-import { calculateTestGrade, detectWeakestSubject, getSubjectBadgeStyle } from '@/utils/gradeUtils';
+import { calculateTestGrade, detectWeakestSubject } from '@/utils/gradeUtils';
 import { exportReportCsv, exportReportExcel } from '@/utils/exportReport';
+import { subjectKey } from '@/services/subjectCategories';
 import { cn } from '@/utils/cn';
 
 export function TestTrackerView() {
   const {
     activeStudent,
-    studentStudyDays,
+    studentStudyDays, subjectOptions, subjectStyle,
     studentAttendance,
-    studentTests,
+    studentTests: allTests,
     globalSearch,
     upsertTestScore,
     markTestNotConducted,
@@ -36,7 +37,8 @@ export function TestTrackerView() {
     deleteTest,
   } = useScheduler();
 
-  const [selectedSubject, setSubjectFilter] = useState('All');
+  const studentTests = useMemo(() => allTests.filter((test) => test.kind !== 'review'), [allTests]);
+  const [selectedSubject, setSubjectFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'graded' | 'not_conducted' | 'missed' | 'holiday'>('all');
   const [localSearch, setLocalSearch] = useState('');
   const [selectedDate, setSelectedDate] = useState(() => toIsoDate(new Date()));
@@ -54,19 +56,14 @@ export function TestTrackerView() {
   // Manual Test Modal State
   const [manualOpen, setManualOpen] = useState(false);
   const [mTitle, setMTitle] = useState('');
-  const [mSubject, setMSubject] = useState('Maths');
+  const [mSubject, setMSubject] = useState(subjectOptions[0] ?? '');
   const [mDate, setMDate] = useState(toIsoDate(new Date()));
   const [mMarks, setMMarks] = useState('');
   const [mMaxMarks, setMMaxMarks] = useState('50');
   const [mNotes, setMNotes] = useState('');
 
-  const subjects = useMemo(() => {
-    const set = new Set(['All', 'Maths', 'Science', 'Social Science', 'English', 'Hindi']);
-    studentTests.forEach((t) => set.add(t.subject));
-    return [...set];
-  }, [studentTests]);
-
-  const subjectFilter = subjects.includes(selectedSubject) ? selectedSubject : 'All';
+  const subjects = ['', ...subjectOptions];
+  const subjectFilter = subjectOptions.includes(selectedSubject) ? selectedSubject : '';
 
   const query = (localSearch || globalSearch).trim().toLowerCase();
 
@@ -85,7 +82,7 @@ export function TestTrackerView() {
   const filteredTests = useMemo(() => {
     return studentTests.filter((t) => {
       if (!viewAllDates && selectedDate && t.date !== selectedDate) return false;
-      if (subjectFilter !== 'All' && t.subject !== subjectFilter) return false;
+      if (subjectFilter && subjectKey(t.subject) !== subjectKey(subjectFilter)) return false;
       if (statusFilter !== 'all' && t.status !== statusFilter) return false;
       if (query) {
         const hay = `${t.title} ${t.subject} ${t.date} ${t.notes ?? ''}`.toLowerCase();
@@ -148,7 +145,7 @@ export function TestTrackerView() {
     const hasMarks = mMarks.trim() !== '' && mMaxMarks.trim() !== '';
     addManualTest({
       title: mTitle,
-      subject: mSubject.trim() || 'General',
+      subject: mSubject.trim(),
       date: mDate,
       marksObtained: hasMarks ? Number(mMarks) : null,
       maxMarks: hasMarks ? Number(mMaxMarks) : null,
@@ -230,7 +227,7 @@ export function TestTrackerView() {
             )}
           </div>
 
-          <Button variant="primary" onClick={() => setManualOpen(true)}>
+          <Button variant="primary" onClick={() => { setMSubject(subjectOptions[0] ?? ''); setManualOpen(true); }}>
             <Plus className="h-4 w-4" />
             Add Manual Test
           </Button>
@@ -386,6 +383,7 @@ export function TestTrackerView() {
           {subjects.map((subj) => (
             <button
               key={subj}
+              aria-pressed={subjectFilter === subj}
               type="button"
               onClick={() => setSubjectFilter(subj)}
               className={cn(
@@ -395,7 +393,7 @@ export function TestTrackerView() {
                   : 'bg-[#F6F1DF] text-[#6B705C] hover:bg-[#E9EDC9] dark:bg-bg-elevated dark:text-text-secondary dark:hover:bg-border-subtle'
               )}
             >
-              {subj}
+              {subj || 'All'}
             </button>
           ))}
         </div>
@@ -450,7 +448,7 @@ export function TestTrackerView() {
                 </tr>
               ) : (
                 filteredTests.map((test) => {
-                  const subjStyle = getSubjectBadgeStyle(test.subject);
+                  const subjStyle = subjectStyle(test.subject);
                   const grade = calculateTestGrade(test.marksObtained, test.maxMarks);
 
                   return (
@@ -475,7 +473,7 @@ export function TestTrackerView() {
                             className="h-1.5 w-1.5 rounded-full"
                             style={{ backgroundColor: subjStyle.dot }}
                           />
-                          {test.subject}
+                          {test.subject || 'Uncategorized'}
                         </span>
                       </td>
 
@@ -496,7 +494,7 @@ export function TestTrackerView() {
                       </td>
 
                       <td role="cell" data-label="Marks" className="px-4 py-3.5 whitespace-nowrap text-xs font-bold text-[#2B2D26] dark:text-text-primary">
-                        {test.status === 'graded'
+                        {test.status === 'graded' && test.marksObtained !== null
                           ? `${test.marksObtained} / ${test.maxMarks}`
                           : '—'}
                       </td>
@@ -692,7 +690,6 @@ export function TestTrackerView() {
               <SubjectSelect
                 value={mSubject}
                 onChange={setMSubject}
-                extraSubjects={subjects.filter((s) => s !== 'All')}
               />
             </div>
             <div>

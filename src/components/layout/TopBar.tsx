@@ -16,6 +16,8 @@ import {
 import { StudentProfile } from '@/types/scheduler';
 import { useScheduler } from '@/store/SchedulerContext';
 import { useTheme } from '@/store/ThemeContext';
+import { ProfileAvatar } from '@/components/profile/AvatarPicker';
+import { getUseCase, workspaceModes } from '@/services/workspaceModes';
 import { StudentProfileModal } from '@/components/profile/StudentProfileModal';
 import { Button, Input, Modal } from '@/components/ui/Primitives';
 import { formatShortDate } from '@/utils/dateUtils';
@@ -41,7 +43,7 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
     removeStudent,
     setActiveView,
     setThemePreference,
-    plannerModes,
+    plannerModes, workspaceLabels, useCase, pdfEnabled,
   } = useScheduler();
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -82,16 +84,13 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
             d.date.includes(q)
         )
         .slice(0, 4),
-      tests: studentTests
-        .filter(
-          (t) =>
-            t.title.toLowerCase().includes(q) ||
-            t.subject.toLowerCase().includes(q) ||
-            t.date.includes(q)
+      tests: useCase === 'personal' && !pdfEnabled ? [] : studentTests
+        .filter((t) => (t.kind === 'review') === (useCase === 'work' || useCase === 'custom') &&
+          (t.title.toLowerCase().includes(q) || t.subject.toLowerCase().includes(q) || t.date.includes(q))
         )
         .slice(0, 4),
     };
-  }, [globalSearch, plannerModes, studentStudyDays, studentTests]);
+  }, [globalSearch, plannerModes, studentStudyDays, studentTests, useCase, pdfEnabled]);
 
   const handleCreateStudent = (e: React.FormEvent) => {
     e.preventDefault();
@@ -127,8 +126,8 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
               value={globalSearch}
               onFocus={() => setSearchFocused(true)}
               onChange={(e) => setGlobalSearch(e.target.value)}
-              placeholder="Search planner and tests…"
-              aria-label="Search planner and tests"
+              placeholder="Search your workspace…"
+              aria-label="Search workspace"
               className="w-full rounded-full border border-[#E5DEC9] bg-white min-h-11 py-2.5 pl-9 pr-8 text-base sm:text-sm text-[#2B2D26] placeholder:text-[#6B705C]/75 shadow-xs focus:border-[#D4A373] focus:outline-none focus:ring-2 focus:ring-[#CCD5AE]/50 dark:border-border-subtle dark:bg-bg-card dark:text-text-primary dark:placeholder:text-text-muted dark:focus:border-accent-primary dark:focus:ring-accent-primary/25"
             />
             {globalSearch && (
@@ -150,7 +149,7 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
                   {searchResults.days.length > 0 && (
                     <div className="mb-1">
                       <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#6B705C] dark:text-text-secondary">
-                        Study Planner Topics
+                        {workspaceLabels.topics}
                       </p>
                       {searchResults.days.map((day) => (
                         <button
@@ -181,7 +180,7 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
                   {searchResults.tests.length > 0 && (
                     <div>
                       <p className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#6B705C] dark:text-text-secondary">
-                        Tests & Assessments
+                        {workspaceLabels.reviews}
                       </p>
                       {searchResults.tests.map((test) => (
                         <button
@@ -203,7 +202,7 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
                           </div>
                           <span className="shrink-0 rounded-full bg-[#FAEDCD] px-2 py-0.5 text-[10px] font-semibold text-[#7D552D] dark:bg-holiday-bg dark:text-holiday-text">
                             {test.status === 'graded'
-                              ? `${test.marksObtained}/${test.maxMarks}`
+                              ? test.marksObtained === null ? 'Complete' : `${test.marksObtained}/${test.maxMarks}`
                               : test.status === 'not_conducted'
                               ? 'Not Conducted'
                               : test.status === 'missed'
@@ -241,22 +240,17 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
             <button
               type="button"
               onClick={() => setSwitcherOpen((o) => !o)}
-              aria-label="Switch student profile"
+              aria-label="Switch profile"
               aria-expanded={switcherOpen}
               className="flex min-h-11 min-w-11 items-center gap-2.5 rounded-full border border-[#E5DEC9] bg-white py-1.5 pl-1.5 pr-1.5 sm:pr-3 hover:bg-[#FAEDCD]/60 dark:border-border-subtle dark:bg-bg-card dark:hover:bg-bg-elevated transition-colors"
             >
-              <div
-                className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-extrabold text-[#2B2D26]"
-                style={{ backgroundColor: activeStudent.avatarBg }}
-              >
-                {activeStudent.initials}
-              </div>
+              <ProfileAvatar avatar={activeStudent.avatar} initials={activeStudent.initials} background={activeStudent.avatarBg} className="size-8 text-xs" />
               <div className="hidden max-w-36 text-left sm:block [&>p]:truncate">
                 <p className="text-xs font-bold text-[#2B2D26] dark:text-text-primary leading-tight">
                   {activeStudent.name}
                 </p>
                 <p className="text-[11px] text-[#6B705C] dark:text-text-secondary leading-tight">
-                  {activeStudent.grade}
+                  {useCase === 'study' ? activeStudent.grade : workspaceLabels.short}
                 </p>
               </div>
               <ChevronDown className="hidden h-4 w-4 sm:block text-[#6B705C] dark:text-text-secondary" />
@@ -265,7 +259,7 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
             {switcherOpen && (
               <div className="absolute right-0 mt-2 max-h-[75dvh] w-72 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-[20px] border border-[#E5DEC9] bg-white dark:border-border-subtle dark:bg-bg-card p-2 shadow-xl z-30">
                 <p className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-[#6B705C] dark:text-text-secondary">
-                  Switch Student Profile
+                  Switch Profile
                 </p>
                 <div className="space-y-1">
                   {db.students.map((student) => {
@@ -290,18 +284,13 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
                           className="flex flex-1 items-center justify-between gap-2 text-left min-w-0 px-1 py-0.5"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div
-                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-[#2B2D26]"
-                              style={{ backgroundColor: student.avatarBg }}
-                            >
-                              {student.initials}
-                            </div>
+                            <ProfileAvatar avatar={student.avatar} initials={student.initials} background={student.avatarBg} className="size-8 text-xs" />
                             <div className="min-w-0">
                               <p className="text-xs font-bold text-[#2B2D26] dark:text-text-primary truncate">
                                 {student.name}
                               </p>
                               <p className="text-[11px] text-[#6B705C] dark:text-text-secondary truncate">
-                                {student.grade}
+                                {getUseCase(student.useCase) === 'study' ? student.grade : workspaceModes[getUseCase(student.useCase)].short}
                               </p>
                             </div>
                           </div>
@@ -346,7 +335,7 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
                     className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#FAEDCD] px-3 py-2 text-xs font-bold text-[#2B2D26] hover:bg-[#F3DFB2] dark:bg-accent-primary dark:text-bg-main dark:hover:bg-accent-hover transition-colors"
                   >
                     <UserPlus className="h-3.5 w-3.5" />
-                    Add Student Profile
+                    Add Profile
                   </button>
                 </div>
               </div>
@@ -358,13 +347,13 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
       <Modal
         open={addStudentOpen}
         onClose={() => setAddStudentOpen(false)}
-        title="Add Student Profile"
-        subtitle="Each student gets an isolated planner, attendance log, and test scorecard."
+        title="Add Profile"
+        subtitle="Each profile has its own schedule, check-ins, and progress."
       >
         <form onSubmit={handleCreateStudent} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1.5">
-              Student Full Name
+              Display name
             </label>
             <Input
               required
@@ -373,7 +362,7 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
               placeholder="e.g., Rohan Mehta"
             />
           </div>
-          <div>
+          {useCase === 'study' && <div>
             <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1.5">
               Class / Target Exam
             </label>
@@ -382,7 +371,7 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
               onChange={(e) => setNewGrade(e.target.value)}
               placeholder="e.g., Class 11 • JEE Foundation"
             />
-          </div>
+          </div>}
           <div>
             <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1.5">
               Email (Optional)
@@ -409,8 +398,8 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
       <Modal
         open={Boolean(studentToDelete)}
         onClose={() => setStudentToDelete(null)}
-        title="Remove Student Profile"
-        subtitle="This permanently deletes the student's planner, attendance log, and test scores."
+        title="Remove Profile"
+        subtitle="This permanently deletes the profile’s planner, check-ins, and progress."
       >
         <div className="space-y-4">
           <div className="flex items-start gap-3 rounded-2xl border border-[#C86D51]/40 bg-[#F8E2DA]/65 dark:border-danger-text/40 dark:bg-danger-bg p-4 text-xs text-[#9C4228] dark:text-danger-text">
@@ -420,7 +409,7 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
               <span className="font-bold text-[#2B2D26] dark:text-text-primary">
                 {studentToDelete?.name}
               </span>{' '}
-              ({studentToDelete?.grade})? This action cannot be undone.
+              {studentToDelete?.grade ? `(${studentToDelete.grade})` : ''}? This action cannot be undone.
             </p>
           </div>
 

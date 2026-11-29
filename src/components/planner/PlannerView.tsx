@@ -17,7 +17,7 @@ import { useScheduler } from '@/store/SchedulerContext';
 import { Badge, Button, Card, Input, Modal } from '@/components/ui/Primitives';
 import { SubjectSelect } from '@/components/ui/SubjectSelect';
 import { formatDisplayDate, getDayName, toIsoDate } from '@/utils/dateUtils';
-import { getSubjectBadgeStyle } from '@/utils/gradeUtils';
+import { subjectKey } from '@/services/subjectCategories';
 import { cn } from '@/utils/cn';
 
 interface PlannerViewProps {
@@ -33,7 +33,7 @@ interface DraftSession {
   isTest: boolean;
 }
 
-const createEmptySession = (subject = 'Maths'): DraftSession => ({
+const createEmptySession = (subject = ''): DraftSession => ({
   key: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
   subject,
   topic: '',
@@ -42,7 +42,7 @@ const createEmptySession = (subject = 'Maths'): DraftSession => ({
 
 export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast }: PlannerViewProps) {
   const {
-    studentStudyDays,
+    studentStudyDays, subjectOptions, subjectStyle, workspaceLabels, useCase, pdfEnabled,
     globalSearch,
     toggleTaskStatus,
     toggleCatchUpDone,
@@ -51,34 +51,28 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
   } = useScheduler();
 
   const [localSearch, setLocalSearch] = useState('');
-  const [selectedSubject, setSubjectFilter] = useState('All');
+  const [selectedSubject, setSubjectFilter] = useState('');
   const [addOpen, setAddOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(toIsoDate(new Date()));
 
   const [newDate, setNewDate] = useState(toIsoDate(new Date()));
   const [draftSessions, setDraftSessions] = useState<DraftSession[]>(() => [
-    createEmptySession('Maths'),
+    createEmptySession(subjectOptions[0]),
   ]);
 
-  const subjects = useMemo(() => {
-    const base = ['All', 'Maths', 'Science', 'Social Science', 'English', 'Hindi'];
-    studentStudyDays.forEach((d) => {
-      if (!base.includes(d.subject)) base.push(d.subject);
-    });
-    return base;
-  }, [studentStudyDays]);
-
-  const subjectFilter = subjects.includes(selectedSubject) ? selectedSubject : 'All';
+  const subjects = ['', ...subjectOptions];
+  const subjectFilter = subjectOptions.includes(selectedSubject) ? selectedSubject : '';
+  const reviewEnabled = useCase !== 'personal' || pdfEnabled;
 
   const effectiveQuery = (localSearch || globalSearch).trim().toLowerCase();
 
   const filteredDays = useMemo(() => {
     return studentStudyDays.filter((item) => {
-      if (subjectFilter !== 'All' && item.subject !== subjectFilter) return false;
+      if (subjectFilter && subjectKey(item.subject) !== subjectKey(subjectFilter)) return false;
       if (item.date !== selectedDate) return false;
 
       if (effectiveQuery) {
-        const hay = `${item.topic} ${item.subject} ${item.day} ${item.date}`.toLowerCase();
+        const hay = `${item.topic} ${item.subject || 'Uncategorized'} ${item.day} ${item.date}`.toLowerCase();
         if (!hay.includes(effectiveQuery)) return false;
       }
       return true;
@@ -95,7 +89,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
 
   const openAddModalForDate = (dateIso: string = toIsoDate(new Date())) => {
     setNewDate(dateIso);
-    setDraftSessions([createEmptySession('Maths')]);
+    setDraftSessions([createEmptySession(subjectOptions[0])]);
     setAddOpen(true);
   };
 
@@ -106,8 +100,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
   };
 
   const addAnotherDraftSession = () => {
-    const cycleSubjects = ['Maths', 'Science', 'Social Science', 'English', 'Hindi'];
-    const nextSubject = cycleSubjects[draftSessions.length % cycleSubjects.length];
+    const nextSubject = subjectOptions[draftSessions.length % subjectOptions.length];
     setDraftSessions((prev) => [...prev, createEmptySession(nextSubject)]);
   };
 
@@ -124,13 +117,13 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
       valid.map((s) => ({
         date: newDate,
         day: getDayName(newDate),
-        subject: s.subject.trim() || 'General',
+        subject: s.subject.trim(),
         topic: s.topic.trim(),
-        isTest: s.isTest,
+        isTest: reviewEnabled && s.isTest,
         status: 'pending',
       }))
     );
-    setDraftSessions([createEmptySession('Maths')]);
+    setDraftSessions([createEmptySession(subjectOptions[0])]);
     setAddOpen(false);
   };
 
@@ -140,24 +133,24 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#2B2D26] dark:text-text-primary">
-            Daily Study Planner
+            {useCase === 'study' ? 'Daily Study Planner' : workspaceLabels.planner}
           </h1>
           <p className="text-sm text-[#6B705C] dark:text-text-secondary mt-0.5">
-            Review every scheduled chapter for one day at a time and keep its completion state current.
+            Review the day’s schedule and mark each session as you go.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button variant="primary" onClick={onOpenPdfImport}>
+          {pdfEnabled && <Button variant="primary" onClick={onOpenPdfImport}>
             <Upload className="h-4 w-4" />
             Import Schedule PDF
-          </Button>
+          </Button>}
           <Button variant="secondary" onClick={onOpenWeeklyPlanner}>
             Weekly Planner
           </Button>
           <Button variant="outline" onClick={() => openAddModalForDate(selectedDate)}>
             <Plus className="h-4 w-4" />
-            Add Study Day
+            {useCase === 'study' ? 'Add Study Day' : 'Add Session'}
           </Button>
         </div>
       </div>
@@ -182,7 +175,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
             <Input
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}
-              placeholder="Filter planner by topic, subject, or date..."
+              placeholder={`Filter by topic, ${workspaceLabels.category.toLowerCase()}, or date…`}
               className="pl-9 rounded-full"
             />
           </div>
@@ -192,11 +185,11 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
         {/* Subject Filter Pills */}
         <div className="flex flex-wrap items-center gap-1.5 border-t border-[#EDE6D0] dark:border-border-subtle pt-3">
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B705C] dark:text-text-secondary mr-1">
-            Subject:
+            {workspaceLabels.category}
           </span>
           {subjects.map((subj) => (
             <button
-              key={subj}
+              key={subj || 'All'}
               type="button"
               onClick={() => setSubjectFilter(subj)}
               className={cn(
@@ -206,7 +199,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
                   : 'bg-[#F6F1DF] text-[#6B705C] hover:bg-[#E9EDC9] dark:bg-bg-elevated dark:text-text-secondary dark:hover:bg-border-subtle'
               )}
             >
-              {subj}
+              {subj || 'All'}
             </button>
           ))}
         </div>
@@ -219,9 +212,9 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
             <thead role="rowgroup" className="bg-[#FAEDCD]/65 text-xs font-bold uppercase tracking-wider text-[#6B705C] border-b border-[#EDE6D0] dark:bg-bg-elevated dark:text-text-secondary dark:border-border-subtle">
               <tr role="row">
                 <th scope="col" role="columnheader" className="px-4 py-3.5">Selected Day</th>
-                <th scope="col" role="columnheader" className="px-4 py-3.5">Subject</th>
-                <th scope="col" role="columnheader" className="px-4 py-3.5">Chapter / Topic</th>
-                <th scope="col" role="columnheader" className="px-4 py-3.5">Test</th>
+                <th scope="col" role="columnheader" className="px-4 py-3.5">{workspaceLabels.category}</th>
+                <th scope="col" role="columnheader" className="px-4 py-3.5">{workspaceLabels.topic}</th>
+                {reviewEnabled && <th scope="col" role="columnheader" className="px-4 py-3.5">{workspaceLabels.review}</th>}
                 <th scope="col" role="columnheader" className="px-4 py-3.5">Completion</th>
                 <th scope="col" role="columnheader" className="px-4 py-3.5">Status / Catch-Up</th>
                 <th scope="col" role="columnheader" className="px-4 py-3.5 text-right">Action</th>
@@ -230,13 +223,13 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
             <tbody role="rowgroup" className="divide-y divide-[#EDE6D0] dark:divide-border-subtle">
               {filteredDays.length === 0 ? (
                 <tr role="row">
-                  <td role="cell" colSpan={7} className="px-6 py-12 text-center text-sm text-[#6B705C] dark:text-text-secondary">
-                    Nothing is scheduled for {formatDisplayDate(selectedDate)}. Add a study session or choose another day.
+                  <td role="cell" colSpan={reviewEnabled ? 7 : 6} className="px-6 py-12 text-center text-sm text-[#6B705C] dark:text-text-secondary">
+                    Nothing is scheduled for {formatDisplayDate(selectedDate)}. Add a session or choose another day.
                   </td>
                 </tr>
               ) : (
                 filteredDays.map((item) => {
-                  const subjStyle = getSubjectBadgeStyle(item.subject);
+                  const subjStyle = subjectStyle(item.subject);
                   const isCompleted = item.status === 'completed';
                   const isIncomplete = item.status === 'incomplete';
                   const isHoliday = item.status === 'holiday';
@@ -278,7 +271,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
                           <button
                             type="button"
                             onClick={() => openAddModalForDate(item.date)}
-                            title={`Add another study session on ${formatDisplayDate(item.date)}`}
+                            title={`Add another session on ${formatDisplayDate(item.date)}`}
                             className="rounded-full border border-[#E5DEC9] bg-white p-1 text-[#6B705C] hover:bg-[#E9EDC9] hover:text-[#2B2D26] dark:border-border-subtle dark:bg-bg-elevated dark:text-text-secondary dark:hover:bg-border-subtle dark:hover:text-text-primary transition-colors"
                           >
                             <Plus className="h-3 w-3" />
@@ -286,7 +279,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
                         </div>
                       </td>
 
-                      <td role="cell" data-label="Subject" className="px-4 py-3.5 whitespace-nowrap">
+                      <td role="cell" data-label={workspaceLabels.category} className="px-4 py-3.5 whitespace-nowrap">
                         <span
                           className={cn(
                             'inline-flex flex-wrap items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold',
@@ -298,19 +291,19 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
                             className="h-1.5 w-1.5 rounded-full"
                             style={{ backgroundColor: subjStyle.dot }}
                           />
-                          {item.subject}
+                          {item.subject || 'Uncategorized'}
                         </span>
                       </td>
 
-                      <td role="cell" data-label="Chapter / topic" className="px-4 py-3.5">
+                      <td role="cell" data-wide data-label={workspaceLabels.topic} className="px-4 py-3.5">
                         <span className="font-semibold text-[#2B2D26] dark:text-text-primary text-xs sm:text-sm">
                           {item.topic}
                         </span>
                       </td>
 
-                      <td role="cell" data-label="Test" className="px-4 py-3.5 text-xs font-bold text-[#2B2D26] dark:text-text-primary">
+                      {reviewEnabled && <td role="cell" data-label={workspaceLabels.review} className="px-4 py-3.5 text-xs font-bold text-[#2B2D26] dark:text-text-primary">
                         {item.isTest ? 'Yes' : 'No'}
-                      </td>
+                      </td>}
 
                       {/* Single completed/incomplete switch */}
                       <td role="cell" data-label="Completion" className="px-4 py-3.5 whitespace-nowrap">
@@ -369,7 +362,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
                           type="button"
                           onClick={() => deleteStudyDay(item.id)}
                           className="rounded-lg p-1.5 text-[#6B705C] hover:bg-[#F8E2DA] hover:text-[#9C4228] transition-colors dark:text-text-secondary"
-                          aria-label="Delete study day"
+                          aria-label="Delete scheduled session"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -387,8 +380,8 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
       <Modal
         open={addOpen}
         onClose={() => setAddOpen(false)}
-        title="Add Study Sessions"
-        subtitle="Schedule one or multiple subjects, chapters, or tests for the same day."
+        title={useCase === 'study' ? 'Add Study Sessions' : 'Add Scheduled Sessions'}
+        subtitle="Schedule one or more sessions for the same day."
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={handleAddStudyDay} className="space-y-4">
@@ -441,20 +434,19 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div>
                     <label className="block text-[11px] font-semibold text-[#2B2D26] mb-1 dark:text-text-primary">
-                      Subject
+                      {workspaceLabels.category}
                     </label>
                     <SubjectSelect
                       value={session.subject}
                       onChange={(subject) =>
                         updateDraftSession(session.key, { subject })
                       }
-                      extraSubjects={subjects.filter((s) => s !== 'All')}
                     />
                   </div>
 
                   <div className="sm:col-span-2">
                     <label className="block text-[11px] font-semibold text-[#2B2D26] mb-1 dark:text-text-primary">
-                      Chapter / Topic Name
+                      {workspaceLabels.topic}
                     </label>
                     <Input
                       required
@@ -462,12 +454,13 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
                       onChange={(e) =>
                         updateDraftSession(session.key, { topic: e.target.value })
                       }
-                      placeholder="e.g., Triangles — Similarity Theorems"
+                      aria-label={workspaceLabels.topic}
+                      placeholder={useCase === 'study' ? 'e.g., Similar triangles' : 'What will you work on?'}
                     />
                   </div>
                 </div>
 
-                <label className="flex items-center gap-2 cursor-pointer">
+                {reviewEnabled && <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={session.isTest}
@@ -477,9 +470,9 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
                     className="h-4 w-4 accent-[#3A422E]"
                   />
                   <span className="text-xs font-semibold text-[#2B2D26] dark:text-text-primary">
-                    Mark as Test Day (auto-syncs to Test Score Tracker)
+                    {useCase === 'study' ? 'Mark as a test day and sync to Test Tracker' : `Add to ${workspaceLabels.tracker}`}
                   </span>
-                </label>
+                </label>}
               </div>
             ))}
           </div>

@@ -20,7 +20,7 @@ type AttendanceFilter = 'all' | 'present' | 'absent' | 'holiday' | 'unmarked';
 export function AttendanceView() {
   const {
     activeStudent,
-    studentAttendance,
+    studentAttendance, useCase, workspaceLabels,
     studentStudyDays,
     globalSearch,
     setAttendance,
@@ -111,10 +111,10 @@ export function AttendanceView() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#2B2D26] dark:text-text-primary">
-            Attendance Tracker
+            {workspaceLabels.attendance}
           </h1>
           <p className="text-sm text-[#6B705C] dark:text-text-secondary mt-0.5">
-            Track daily Present, Absent, and Holiday records for{' '}
+            {useCase === 'study' ? 'Track attendance for ' : 'Track daily check-ins for '}
             <span className="font-semibold text-[#2B2D26] dark:text-text-primary">
               {activeStudent.name}
             </span>
@@ -128,7 +128,7 @@ export function AttendanceView() {
             onClick={() => setAttendance(toIsoDate(new Date()), 'present')}
           >
             <CheckCircle2 className="h-4 w-4" />
-            Mark Today Present
+            {useCase === 'study' ? 'Mark Today Present' : 'Check in Today'}
           </Button>
         </div>
       </div>
@@ -137,35 +137,35 @@ export function AttendanceView() {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#3A422E] via-[#4B563B] to-[#6E7A56] dark:from-success-bg dark:via-[#2A3524] dark:to-[#36442E] dark:border dark:border-border-subtle p-4 text-[#FEFAE0] shadow-card">
           <p className="text-xs font-semibold text-[#E9EDC9] dark:text-accent-secondary">
-            Attendance Rate
+            {useCase === 'study' ? 'Attendance Rate' : 'Check-in Rate'}
           </p>
           <p className="mt-1.5 text-3xl font-extrabold tracking-tight">{stats.rate}%</p>
           <p className="mt-1 text-[11px] text-[#E9EDC9]/80 dark:text-text-secondary">
-            Target: {activeStudent.targetAttendance}% • {stats.workingDays} working days
+            {useCase === 'study' ? `Target ${activeStudent.targetAttendance}% · ` : ''}{stats.workingDays} marked days
           </p>
         </div>
 
         <Card className="p-4">
           <p className="text-xs font-semibold text-[#6B705C] dark:text-text-secondary">
-            Days Present
+            {useCase === 'study' ? 'Days Present' : 'Days Checked In'}
           </p>
           <p className="mt-1.5 text-3xl font-extrabold text-[#3A422E] dark:text-success-text">
             {stats.present}
           </p>
           <p className="mt-1 text-[11px] text-[#6B705C] dark:text-text-secondary">
-            Counted toward attendance
+            {useCase === 'study' ? 'Counted toward attendance' : 'Counted toward check-in rate'}
           </p>
         </Card>
 
         <Card className="p-4">
           <p className="text-xs font-semibold text-[#6B705C] dark:text-text-secondary">
-            Days Absent
+            {useCase === 'study' ? 'Days Absent' : 'Missed Check-ins'}
           </p>
           <p className="mt-1.5 text-3xl font-extrabold text-[#9C4228] dark:text-danger-text">
             {stats.absent}
           </p>
           <p className="mt-1 text-[11px] text-[#6B705C] dark:text-text-secondary">
-            Missed study days
+            {useCase === 'study' ? 'Missed study days' : 'Days marked as missed'}
           </p>
         </Card>
 
@@ -216,7 +216,7 @@ export function AttendanceView() {
               onClick={() => handleQuickMark('present')}
             >
               <Check className="h-3.5 w-3.5" />
-              Present
+              {workspaceLabels.present}
             </Button>
             <Button
               type="button"
@@ -225,7 +225,7 @@ export function AttendanceView() {
               onClick={() => handleQuickMark('absent')}
             >
               <X className="h-3.5 w-3.5" />
-              Absent
+              {workspaceLabels.absent}
             </Button>
             <Button
               type="button"
@@ -257,14 +257,15 @@ export function AttendanceView() {
             {(
               [
                 { id: 'all', label: 'All Dates' },
-                { id: 'present', label: 'Present' },
-                { id: 'absent', label: 'Absent' },
+                { id: 'present', label: workspaceLabels.present },
+                { id: 'absent', label: workspaceLabels.absent },
                 { id: 'holiday', label: 'Holiday' },
                 { id: 'unmarked', label: 'Unmarked' },
               ] as const
             ).map((pill) => (
               <button
                 key={pill.id}
+                aria-pressed={statusFilter === pill.id}
                 type="button"
                 onClick={() => setStatusFilter(pill.id)}
                 className={cn(
@@ -289,7 +290,7 @@ export function AttendanceView() {
               <tr role="row">
                 <th scope="col" role="columnheader" className="px-4 py-3.5">Date & Day</th>
                 <th scope="col" role="columnheader" className="px-4 py-3.5">Planned Schedule</th>
-                <th scope="col" role="columnheader" className="px-4 py-3.5">Mark Attendance</th>
+                <th scope="col" role="columnheader" className="px-4 py-3.5">{useCase === 'study' ? 'Mark Attendance' : 'Mark Check-in'}</th>
                 <th scope="col" role="columnheader" className="px-4 py-3.5">Status</th>
                 <th scope="col" role="columnheader" className="px-4 py-3.5 text-right">Clear</th>
               </tr>
@@ -369,7 +370,7 @@ export function AttendanceView() {
                             )}
                           >
                             <Check className="h-3.5 w-3.5" />
-                            Present
+                            {workspaceLabels.present}
                           </button>
 
                           <button
@@ -385,7 +386,7 @@ export function AttendanceView() {
                             )}
                           >
                             <X className="h-3.5 w-3.5" />
-                            Absent
+                            {workspaceLabels.absent}
                           </button>
 
                           <button
@@ -410,13 +411,13 @@ export function AttendanceView() {
                         {isPresent && (
                           <Badge tone="sage">
                             <CheckCircle2 className="h-3 w-3" />
-                            Present
+                            {workspaceLabels.present}
                           </Badge>
                         )}
                         {isAbsent && (
                           <Badge tone="terracotta">
                             <X className="h-3 w-3" />
-                            Absent
+                            {workspaceLabels.absent}
                           </Badge>
                         )}
                         {isHoliday && (

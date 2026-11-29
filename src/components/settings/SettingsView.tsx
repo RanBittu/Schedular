@@ -11,6 +11,10 @@ import { StudentProfileModal } from '@/components/profile/StudentProfileModal';
 import { DeleteAccountButton } from './DeleteAccountButton';
 import { GeminiKeyEditor } from './GeminiKeyEditor';
 import { PlannerModePicker } from '@/components/planner/PlannerModePicker';
+import { SubjectManager } from './SubjectManager';
+import { WorkspacePreferences } from './WorkspacePreferences';
+import { DurationFields } from '@/components/focus/DurationFields';
+import { focusDuration } from '@/services/focusTime';
 import type { AiProvider, AiPreference, PlannerMode } from '@/types/scheduler';
 
 function AiSettings() {
@@ -147,50 +151,51 @@ function AiSettings() {
 
 export function SettingsView({ onOpenPdfImport }: { onOpenPdfImport: () => void }) {
   const {
-    activeStudent, db, updateStudentProfile, plannerModes, setPlannerModes,
+    activeStudent, db, updateStudentProfile, plannerModes, setPlannerModes, useCase, pdfEnabled,
     updateSettings, resetAllData, cloudStatus, retryCloudSync, importLocalData,
   } = useScheduler();
   const account = useAccount();
-  const [minutes, setMinutes] = useState(String(db.settings.pomodoroMinutes || 25));
+  const savedDuration = focusDuration(db.settings);
+  const [duration, setDuration] = useState(savedDuration);
   const [target, setTarget] = useState(String(activeStudent.targetScore ?? 85));
   const [notice, setNotice] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
   const [modeDraft, setModeDraft] = useState<PlannerMode[]>();
   const modes = modeDraft ?? plannerModes;
-  useEffect(() => { setMinutes(String(db.settings.pomodoroMinutes || 25)); }, [db.settings.pomodoroMinutes]);
+  useEffect(() => { setDuration(savedDuration); }, [savedDuration]);
   useEffect(() => { setModeDraft(undefined); }, [activeStudent.id]);
   useEffect(() => { setTarget(String(activeStudent.targetScore ?? 85)); }, [activeStudent.id, activeStudent.targetScore]);
 
   return (
     <div className="max-w-4xl space-y-5">
       <h1 className="text-3xl font-extrabold">Settings & Integrations</h1>
-      <AiSettings />
+      <WorkspacePreferences key={activeStudent.id} />
+      <SubjectManager key={`${activeStudent.id}:${useCase}`} />
       <Card className="space-y-4 p-5">
-        <h2 className="font-bold">Planner & study preferences</h2>
+        <h2 className="font-bold">Planner & focus preferences</h2>
         <form className="space-y-3" onSubmit={(event) => {
           event.preventDefault();
-          if (!modes.length) return;
+          if (!modes.length || !duration) return;
           if (modeDraft) setPlannerModes(modes);
           setModeDraft(undefined);
-          updateSettings({ pomodoroMinutes: Number(minutes) });
-          updateStudentProfile(activeStudent.id, { targetScore: Number(target) });
-          setNotice('Study preferences saved.');
+          updateSettings({ pomodoroSeconds: duration, pomodoroMinutes: duration / 60 });
+          if (useCase === 'study') updateStudentProfile(activeStudent.id, { targetScore: Number(target) });
+          setNotice('Planner preferences saved.');
         }}>
-          <PlannerModePicker value={modes} onChange={(next) => { setModeDraft(next); setNotice(''); }} />
+          <PlannerModePicker useCase={useCase} value={modes} onChange={(next) => { setModeDraft(next); setNotice(''); }} />
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-sm font-semibold">Default focus duration (minutes)
-              <Input className="mt-1" type="number" min={1} max={180} required value={minutes} onChange={(event) => setMinutes(event.target.value)} />
-            </label>
-            <label className="block text-sm font-semibold">Target test score (%)
+            <DurationFields value={duration} onChange={setDuration} label="Default focus duration" />
+            {useCase === 'study' && <label className="block text-sm font-semibold">Target test score (%)
               <Input className="mt-1" type="number" min={0} max={100} required value={target} onChange={(event) => setTarget(event.target.value)} />
-            </label>
+            </label>}
           </div>
-          <Button type="submit" disabled={!modes.length}>Save study preferences</Button>
+          <Button type="submit" disabled={!modes.length || !duration}>Save planner preferences</Button>
           {notice && <p role="status" className="text-sm text-success-text">{notice}</p>}
         </form>
         <Button variant="outline" onClick={() => setProfileOpen(true)}>Manage profile and planners</Button>
         {profileOpen && <StudentProfileModal open onClose={() => setProfileOpen(false)} onOpenPdfImport={onOpenPdfImport} />}
       </Card>
+      {pdfEnabled && <AiSettings />}
       <Card className="space-y-3 p-5">
         <h2 className="flex items-center gap-2 font-bold"><Cloud size={18} className="text-accent-primary" />Account & sync</h2>
         {account ? (

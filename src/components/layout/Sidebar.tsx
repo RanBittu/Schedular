@@ -1,6 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
-  BookOpenCheck,
   CalendarDays,
   ClipboardCheck,
   LayoutDashboard,
@@ -17,6 +16,7 @@ import {
 import { ActiveView } from '@/types/scheduler';
 import { useScheduler } from '@/store/SchedulerContext';
 import { SignOutButton } from '@/components/auth/SignOutButton';
+import { SchedulerLogo } from '@/components/ui/SchedulerLogo';
 import { useAccount } from '@/store/AccountContext';
 import { cn } from '@/utils/cn';
 
@@ -30,7 +30,7 @@ const SIDEBAR_STORAGE_KEY = 'scheduler_sidebar_collapsed';
 const PDF_PROMO_STORAGE_KEY = 'scheduler_pdf_promo_dismissed';
 
 export function Sidebar({ mobileOpen, onCloseMobile, onOpenPdfImport }: SidebarProps) {
-  const { activeView, setActiveView, studentStudyDays, studentTests, activeStudent, plannerModes } = useScheduler();
+  const { activeView, setActiveView, studentStudyDays, studentTests, activeStudent, plannerModes, workspaceLabels, useCase, pdfEnabled } = useScheduler();
   const account = useAccount();
   const hasActivePlanner = Boolean(activeStudent.plannerName || studentStudyDays.length || studentTests.length);
   const [collapsed, setCollapsed] = useState(() => {
@@ -79,20 +79,20 @@ export function Sidebar({ mobileOpen, onCloseMobile, onOpenPdfImport }: SidebarP
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     {
       id: 'planner',
-      label: 'Daily Planner',
+      label: workspaceLabels.planner,
       icon: CalendarDays,
       badge: catchUpCount > 0 ? catchUpCount : undefined,
     },
-    { id: 'todos', label: 'To-Do List', icon: ListTodo },
-    { id: 'focus', label: 'Focus Timer', icon: Timer },
+    { id: 'todos', label: workspaceLabels.todos, icon: ListTodo },
+    { id: 'focus', label: workspaceLabels.timer, icon: Timer },
     {
       id: 'attendance',
-      label: 'Attendance',
+      label: workspaceLabels.attendance,
       icon: UserCheck,
     },
     {
       id: 'tests',
-      label: 'Test Tracker',
+      label: workspaceLabels.tracker,
       icon: ClipboardCheck,
     },
   ];
@@ -106,20 +106,18 @@ export function Sidebar({ mobileOpen, onCloseMobile, onOpenPdfImport }: SidebarP
     <div className={cn('flex h-full flex-col justify-between gap-5 overflow-y-auto bg-[#FAEDCD] border-r border-[#E6DEC5] dark:bg-bg-card dark:border-border-subtle py-5 transition-all duration-200', compact ? 'px-2.5' : 'px-4')}>
       <div>
         {/* Brand Header */}
-        <div className={cn('flex items-center mb-6', compact ? 'justify-center px-0' : 'justify-between px-2')}>
-          <div className={cn("flex items-center gap-2.5", compact && "lg:hidden")}>
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#3A422E] text-[#FEFAE0] dark:bg-bg-elevated dark:border dark:border-border-subtle shadow-sm">
-              <BookOpenCheck className="h-5 w-5 text-[#CCD5AE] dark:text-accent-secondary" />
-            </div>
+        <div className={cn('flex items-center mb-6', compact ? 'flex-col gap-2' : 'justify-between px-2')}>
+          <a href="/" aria-label="Scheduler home" className="flex items-center gap-2.5">
+            <SchedulerLogo size={40} />
             {!compact && <div>
               <span className="text-lg font-extrabold tracking-tight text-[#2B2D26] dark:text-text-primary">
                 Scheduler
               </span>
               <p className="text-[11px] font-medium text-[#6B705C] dark:text-text-secondary -mt-0.5">
-                Study & Analytics
+                {workspaceLabels.label}
               </p>
             </div>}
-          </div>
+          </a>
           {mobile && <button
             type="button"
             onClick={onCloseMobile}
@@ -144,7 +142,7 @@ export function Sidebar({ mobileOpen, onCloseMobile, onOpenPdfImport }: SidebarP
           {!compact && <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-[#6B705C]/80 dark:text-text-secondary mb-2">
             Menu
           </p>}
-          {menuItems.filter(({ id }) => (id !== 'planner' && id !== 'todos') || plannerModes.includes(id)).map((item) => {
+          {menuItems.filter(({ id }) => (id !== 'tests' || useCase !== 'personal' || pdfEnabled) && ((id !== 'planner' && id !== 'todos') || plannerModes.includes(id))).map((item) => {
             const Icon = item.icon;
             const isActive = activeView === item.id;
             return (
@@ -223,7 +221,7 @@ export function Sidebar({ mobileOpen, onCloseMobile, onOpenPdfImport }: SidebarP
       </div>
 
       <footer className="space-y-3">
-        {!hasActivePlanner && !pdfPromoDismissed && <div className={cn('relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#2B2D26] via-[#3A422E] to-[#4E593F] dark:from-[#22271E] dark:via-bg-elevated dark:to-[#333A2E] dark:border dark:border-border-subtle text-[#FEFAE0] shadow-card', compact ? 'w-full p-1' : 'p-4')}>
+        {pdfEnabled && !hasActivePlanner && !pdfPromoDismissed && <div className={cn('relative overflow-hidden rounded-[20px] bg-gradient-to-br from-[#2B2D26] via-[#3A422E] to-[#4E593F] dark:from-[#22271E] dark:via-bg-elevated dark:to-[#333A2E] dark:border dark:border-border-subtle text-[#FEFAE0] shadow-card', compact ? 'w-full p-1' : 'p-4')}>
           <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-[#CCD5AE]/15 blur-xl" />
           <div className={cn('relative flex items-center', compact ? 'justify-center' : 'justify-between gap-1 -mt-2 -mr-2')}>
             {!compact && <span className="flex items-center gap-2 text-xs font-semibold text-[#CCD5AE] dark:text-accent-secondary">

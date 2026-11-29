@@ -2,7 +2,7 @@ import { useScheduler } from '@/store/SchedulerContext';
 import { Card } from '@/components/ui/Primitives';
 
 export function SyllabusGaugeCard() {
-  const { studentStudyDays } = useScheduler();
+  const { studentStudyDays, useCase } = useScheduler();
 
   const completed = studentStudyDays.filter((d) => d.status === 'completed').length;
   const incomplete = studentStudyDays.filter((d) => d.status === 'incomplete').length;
@@ -21,7 +21,7 @@ export function SyllabusGaugeCard() {
     <Card className="p-5 flex flex-col justify-between h-full">
       <div>
         <h2 className="text-base font-bold text-[#2B2D26] dark:text-text-primary">
-          Syllabus Progress
+          {useCase === 'study' ? 'Syllabus Progress' : useCase === 'work' ? 'Deliverable Progress' : 'Schedule Progress'}
         </h2>
         <p className="text-xs text-[#6B705C] dark:text-text-secondary">
           Scheduled topics marked Completed (excluding holidays)

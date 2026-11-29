@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
-import { Button, Card, Input } from '@/components/ui/Primitives';
-import { PlannerModePicker } from '@/components/planner/PlannerModePicker';
+import { Button, Card } from '@/components/ui/Primitives';
+import { CreateProfileForm } from '@/components/profile/CreateProfileForm';
+import { saveAvatarPhoto } from '@/services/avatars';
+import { canImportPdf } from '@/services/workspaceModes';
 import { loadLocalDatabase, saveLocalDatabase } from '@/services/storage';
 import { importLocalWorkspace } from '@/services/cloud';
 import { newWorkspace } from '@/services/workspaceDefaults';
@@ -9,9 +11,8 @@ import { useAccount } from '@/store/AccountContext';
 import { useCloudWorkspace } from '@/store/useCloudWorkspace';
 import { SchedulerProvider, useScheduler } from '@/store/SchedulerContext';
 import { SignOutButton, WorkspaceSignOutContext } from './SignOutButton';
-import { plainText } from '@/utils/plainText';
 import { useTheme } from '@/store/ThemeContext';
-import type { PlannerMode, SchedulerDatabase } from '@/types/scheduler';
+import type { SchedulerDatabase } from '@/types/scheduler';
 
 const PdfImport = lazy(async () => ({
   default: (await import('@/components/planner/PdfImportModal')).PdfImportModal,
@@ -60,6 +61,8 @@ function WorkspaceSession({ children }: { children: ReactNode }) {
     const students = saved?.students.filter(({ id }) => id !== 'stu-aarav' && id !== 'stu-ananya');
     return saved && students?.length ? { ...saved, students } : null;
   });
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState('');
   const [canImport, setCanImport] = useState(() => {
     try { return localStorage.getItem(migrationKey) !== 'done'; } catch { return true; }
   });
@@ -73,24 +76,36 @@ function WorkspaceSession({ children }: { children: ReactNode }) {
     setCanImport(false);
   };
 
-  const importData = () => {
-    if (!db || !local) return;
+  const importData = async () => {
+    if (!db || !local || importing) return;
+    setImporting(true);
+    setImportError('');
     const deviceKey = 'scheduler_local_import_source_v1';
     let prefix: string = crypto.randomUUID();
     try {
       prefix = localStorage.getItem(deviceKey) ?? prefix;
       localStorage.setItem(deviceKey, prefix);
     } catch { /* storage unavailable */ }
-    const next = importLocalWorkspace(db, local, prefix);
-    void initialize({ ...next, theme: next.theme ?? theme }).then(async () => {
+    try {
+      const imported = new Set(db.students.map(({ id }) => id));
+      const students = await Promise.all(local.students.map(async (student) => {
+        if (imported.has(`${prefix}:${student.id}`) || !student.avatar?.startsWith('data:')) return student;
+        const blob = await (await fetch(student.avatar)).blob();
+        return { ...student, avatar: await saveAvatarPhoto(blob, account) };
+      }));
+      setDb((current) => importLocalWorkspace(current, { ...local, students }, prefix));
       if (await syncBeforeSignOut()) finishMigration();
-    });
+    } catch (failure) {
+      setImportError(failure instanceof Error ? failure.message : 'Could not import the local workspace.');
+    } finally {
+      setImporting(false);
+    }
   };
 
   return (
     <WorkspaceSignOutContext.Provider value={syncBeforeSignOut}>
       <WorkspaceEntry
-        workspace={loaded && db ? { db, setDb, status, retry, importLocalData: local && canImport ? importData : undefined } : null}
+        workspace={loaded && db ? { db, setDb, status: importError || (importing ? 'Importing local planner…' : status), retry, importLocalData: local && canImport && !importing ? () => void importData() : undefined } : null}
         setup={loaded ? (
           <CreateProfileForm initialName={typeof accountName === 'string' ? accountName : ''}
             onCreate={(profile) => void initialize(newWorkspace({ ...profile, id: user.id, email: user.email ?? '' }, theme))} />
@@ -117,46 +132,19 @@ function WorkspaceEntry({ workspace, setup, children }: {
   const db = workspace?.db;
   const student = db?.students.find(({ id }) => id === db.activeStudentId) ?? db?.students[0];
   const modes = student?.plannerModes;
-  const requiresFirstPdfImport = student?.needsFirstPdfImport && (!modes?.length || modes.includes('planner'));
+  const requiresFirstPdfImport = student?.needsFirstPdfImport && canImportPdf(student) && (!modes?.length || modes.includes('planner'));
   if (workspace && !requiresFirstPdfImport) {
     return <SchedulerProvider workspace={workspace}>{children}</SchedulerProvider>;
   }
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-bg-main p-5 text-text-primary">
-      <Card className={`w-full min-w-0 space-y-4 p-6 ${workspace ? 'max-w-4xl' : 'max-w-lg'}`}>
+    <main className="grid min-h-dvh place-items-center bg-bg-main p-3 text-text-primary sm:p-5">
+      <Card className={`w-full min-w-0 space-y-4 p-4 sm:p-6 ${workspace ? 'max-w-4xl' : 'max-w-2xl'}`}>
         {workspace ? (
           <SchedulerProvider workspace={workspace}><FirstPdfImport /></SchedulerProvider>
         ) : setup}
       </Card>
     </main>
-  );
-}
-
-function CreateProfileForm({ initialName = '', onCreate }: {
-  initialName?: string;
-  onCreate: (profile: { name: string; grade: string; plannerModes: PlannerMode[] }) => void;
-}) {
-  const [name, setName] = useState(initialName);
-  const [grade, setGrade] = useState('');
-  const [modes, setModes] = useState<PlannerMode[]>(['planner']);
-  const cleanName = plainText(name);
-  const cleanGrade = plainText(grade);
-
-  return (
-    <form className="space-y-4" onSubmit={(event) => {
-      event.preventDefault();
-      if (cleanName && cleanGrade && modes.length) onCreate({ name: cleanName, grade: cleanGrade, plannerModes: modes });
-    }}>
-      <h1 className="text-xl font-bold">Create your student profile</h1>
-      <label className="block text-sm font-semibold">Student name<Input className="mt-1" autoComplete="name" required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} /></label>
-      <label className="block text-sm font-semibold">Class or grade<Input className="mt-1" required maxLength={100} value={grade} onChange={(event) => setGrade(event.target.value)} /></label>
-      <PlannerModePicker value={modes} onChange={setModes} />
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={!cleanName || !cleanGrade || !modes.length}>Save profile</Button>
-        <SignOutButton />
-      </div>
-    </form>
   );
 }
 

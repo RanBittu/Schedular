@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Badge, Button, Input, Modal } from '@/components/ui/Primitives';
-import { STANDARD_SUBJECTS } from '@/utils/gradeUtils';
+import { ProfileAvatar } from './AvatarPicker';
 import { cn } from '@/utils/cn';
 
 interface StudentProfileModalProps {
@@ -40,7 +40,7 @@ export function StudentProfileModal({
   onOpenPdfImport,
 }: StudentProfileModalProps) {
   const {
-    activeStudent,
+    activeStudent, useCase, workspaceLabels, subjectOptions, pdfEnabled,
     plannerModes,
     setPlannerModes,
     studentStudyDays,
@@ -66,7 +66,7 @@ export function StudentProfileModal({
     String(activeStudent.targetAttendance)
   );
   const [plannerName, setPlannerName] = useState(
-    activeStudent.plannerName ?? 'Academic Study Planner'
+    activeStudent.plannerName ?? (useCase === 'study' ? 'Academic Study Planner' : 'My Planner')
   );
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
 
@@ -80,13 +80,7 @@ export function StudentProfileModal({
   const [newPlannerModes, setNewPlannerModes] = useState<PlannerMode[]>(['planner']);
   const [targetExam, setTargetExam] = useState('');
   const [newPlannerTitle, setNewPlannerTitle] = useState('');
-  const [selectedSubjects, setSelectedSubjects] = useState<string[]>([
-    'Maths',
-    'Science',
-    'Social Science',
-    'English',
-    'Hindi',
-  ]);
+  const [selectedSubjects, setSelectedSubjects] = useState<string[]>(() => subjectOptions.slice(0, 5));
   const [customSubject, setCustomSubject] = useState('');
   const [seedStarter, setSeedStarter] = useState(true);
 
@@ -102,11 +96,11 @@ export function StudentProfileModal({
     setAvatarBg(activeStudent.avatarBg);
     setTargetAttendance(String(activeStudent.targetAttendance));
     setProfileModes(activeStudent.plannerModes?.length ? activeStudent.plannerModes : ['planner']);
-    setPlannerName(activeStudent.plannerName ?? 'Academic Study Planner');
+    setPlannerName(activeStudent.plannerName ?? (useCase === 'study' ? 'Academic Study Planner' : 'My Planner'));
     setSavedBanner(null);
     setConfirmResetOpen(false);
     setNewPlannerOpen(false);
-  }, [open, activeStudent]);
+  }, [open, activeStudent, useCase]);
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,7 +118,7 @@ export function StudentProfileModal({
     updateStudentProfile(activeStudent.id, {
       name: name.trim(),
       plannerModes: profileModes,
-      grade: grade.trim() || 'Class 10',
+      grade: grade.trim() || (useCase === 'study' ? 'Class 10' : ''),
       batch: batch.trim(),
       targetExam: targetExam.trim(),
       school: school.trim(),
@@ -132,7 +126,7 @@ export function StudentProfileModal({
       initials: cleanInitials,
       avatarBg,
       targetAttendance: Math.min(100, Math.max(1, Number(targetAttendance) || 85)),
-      plannerName: plannerName.trim() || 'Academic Study Planner',
+      plannerName: plannerName.trim() || (useCase === 'study' ? 'Academic Study Planner' : 'My Planner'),
     });
     setSavedBanner('Profile updated and saved.');
     window.setTimeout(() => setSavedBanner(null), 3500);
@@ -167,7 +161,7 @@ export function StudentProfileModal({
   const handleCreateNewPlanner = (openPdfAfter: boolean) => {
     if (!newPlannerModes.length || (openPdfAfter && !newPlannerModes.includes('planner'))) return;
     createNewPlanner(activeStudent.id, {
-      plannerName: newPlannerTitle.trim() || 'New Study Term',
+      plannerName: newPlannerTitle.trim() || (useCase === 'study' ? 'New Study Term' : 'New Planner'),
       subjects: selectedSubjects,
       seedStarterSessions: !openPdfAfter && seedStarter && newPlannerModes.includes('planner'),
       modes: newPlannerModes,
@@ -187,8 +181,8 @@ export function StudentProfileModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Student Profile & Planner Lifecycle"
-      subtitle={`Manage ${activeStudent.name}'s academic profile, reset progress, or start a new planner.`}
+      title="Profile & Planners"
+      subtitle={`Manage ${activeStudent.name}’s profile, reset progress, or start a new planner.`}
       maxWidthClass="max-w-2xl"
     >
       <div className="space-y-5">
@@ -233,18 +227,13 @@ export function StudentProfileModal({
           <form onSubmit={handleSaveProfile} className="space-y-4">
             {/* Avatar Preview + Color Picker */}
             <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-[#EDE6D0] bg-white dark:border-border-subtle dark:bg-bg-elevated p-4">
-              <div
-                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-lg font-extrabold text-[#2B2D26] shadow-sm"
-                style={{ backgroundColor: avatarBg }}
-              >
-                {initials || 'ST'}
-              </div>
+              <ProfileAvatar avatar={activeStudent.avatar} initials={initials || 'ST'} background={avatarBg} className="size-14 text-xl sm:size-16" />
               <div className="min-w-0 flex-1 basis-40">
                 <p className="text-sm font-bold text-[#2B2D26] dark:text-text-primary">
-                  {name || 'Student Name'}
+                  {name || 'Display name'}
                 </p>
                 <p className="text-xs text-[#6B705C] dark:text-text-secondary">
-                  {grade || 'Class / Grade'} {batch ? `• ${batch}` : ''}
+                  {useCase === 'study' ? grade || 'Class / Grade' : workspaceLabels.label} {batch ? `· ${batch}` : ''}
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   {AVATAR_SWATCHES.map((swatch) => (
@@ -269,7 +258,7 @@ export function StudentProfileModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1">
-                  Student Name
+                  Display name
                 </label>
                 <Input
                   required
@@ -279,42 +268,44 @@ export function StudentProfileModal({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1">
-                  Class / Grade
-                </label>
-                <Input
-                  value={grade}
-                  onChange={(e) => setGrade(e.target.value)}
-                  placeholder="e.g., Class 10 • CBSE"
-                />
-              </div>
+              {useCase === 'study' && <>
+                <div>
+                  <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1">
+                    Class / Grade
+                  </label>
+                  <Input
+                    value={grade}
+                    onChange={(e) => setGrade(e.target.value)}
+                    placeholder="e.g., Class 10 • CBSE"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1">
-                  Batch
-                </label>
-                <Input
-                  value={batch}
-                  onChange={(e) => setBatch(e.target.value)}
-                  placeholder="e.g., Board Prep 2027"
-                />
-              </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1">
+                    Batch
+                  </label>
+                  <Input
+                    value={batch}
+                    onChange={(e) => setBatch(e.target.value)}
+                    placeholder="e.g., Board Prep 2027"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1">
-                  School / Institute
+                <div>
+                  <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1">
+                    School / Institute
+                  </label>
+                  <Input
+                    value={school}
+                    onChange={(e) => setSchool(e.target.value)}
+                    placeholder="e.g., Delhi Public School"
+                  />
+                </div>
+                <label className="block text-xs font-semibold">
+                  Target exam
+                  <Input className="mt-1" value={targetExam} onChange={(e) => setTargetExam(e.target.value)} />
                 </label>
-                <Input
-                  value={school}
-                  onChange={(e) => setSchool(e.target.value)}
-                  placeholder="e.g., Delhi Public School"
-                />
-              </div>
-              <label className="block text-xs font-semibold">
-                Target exam
-                <Input className="mt-1" value={targetExam} onChange={(e) => setTargetExam(e.target.value)} />
-              </label>
+              </>}
 
               <div>
                 <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1">
@@ -340,7 +331,7 @@ export function StudentProfileModal({
                     placeholder="AS"
                   />
                 </div>
-                <div>
+                {useCase === 'study' && <div>
                   <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1">
                     Target Attend. %
                   </label>
@@ -351,7 +342,7 @@ export function StudentProfileModal({
                     value={targetAttendance}
                     onChange={(e) => setTargetAttendance(e.target.value)}
                   />
-                </div>
+                </div>}
               </div>
             </div>
 
@@ -366,7 +357,7 @@ export function StudentProfileModal({
               />
             </div>
 
-            <PlannerModePicker value={profileModes} onChange={setProfileModes} />
+            <PlannerModePicker useCase={useCase} value={profileModes} onChange={setProfileModes} />
             <div className="flex flex-wrap justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={onClose}>
                 Close
@@ -386,10 +377,10 @@ export function StudentProfileModal({
                   Active Planner Workspace
                 </p>
                 <p className="text-base font-extrabold text-[#2B2D26] dark:text-text-primary mt-0.5">
-                  {activeStudent.plannerName || 'Academic Study Planner'}
+                  {activeStudent.plannerName || (useCase === 'study' ? 'Academic Study Planner' : 'My Planner')}
                 </p>
                 <p className="text-xs text-[#6B705C] dark:text-text-secondary mt-0.5">
-                  {studentStudyDays.length} scheduled sessions • {studentTests.length} tracked tests
+                  {studentStudyDays.length} scheduled sessions{useCase !== 'personal' && ` · ${studentTests.length} ${workspaceLabels.reviews.toLowerCase()}`}
                 </p>
               </div>
               <Badge tone="sage">Active</Badge>
@@ -403,7 +394,7 @@ export function StudentProfileModal({
                     Reset Current Planner Progress
                   </h4>
                   <p className="text-xs text-[#6B705C] dark:text-text-secondary mt-0.5">
-                    Clears task completion statuses, attendance records, and test marks while keeping your schedule and subjects intact.
+                    Clears completion, check-ins, and results while keeping your schedule intact.
                   </p>
                 </div>
                 {!confirmResetOpen && (
@@ -424,11 +415,11 @@ export function StudentProfileModal({
                   <div className="flex items-start gap-2 text-xs text-[#9C4228] dark:text-danger-text">
                     <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
                     <p>
-                      <strong>Confirm Reset:</strong> All current study completion progress, attendance records, and entered test scores for{' '}
-                      <strong>{activeStudent.name}</strong> will be cleared. Your scheduled subjects and topics will remain.
+                      <strong>Confirm Reset:</strong> All planner progress and check-ins for{' '}
+                      <strong>{activeStudent.name}</strong> will be cleared. Scheduled sessions will remain.
                     </p>
                   </div>
-                  <PlannerModePicker value={resetModes} onChange={setResetModes} />
+                  <PlannerModePicker useCase={useCase} value={resetModes} onChange={setResetModes} />
                   <div className="flex flex-wrap justify-end gap-2">
                     <Button
                       type="button"
@@ -452,9 +443,9 @@ export function StudentProfileModal({
               )}
             </div>
 
-            <Button type="button" variant="outline" onClick={() => { onClose(); onOpenPdfImport(); }}>
+            {pdfEnabled && <Button type="button" variant="outline" onClick={() => { onClose(); onOpenPdfImport(); }}>
               <Upload className="h-4 w-4" />Import Schedule PDF
-            </Button>
+            </Button>}
             {/* Action 2: Create New Planner */}
             <div className="rounded-2xl border border-[#E5DEC9] bg-white dark:border-border-subtle dark:bg-bg-elevated p-4 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -463,7 +454,7 @@ export function StudentProfileModal({
                     Create New Planner
                   </h4>
                   <p className="text-xs text-[#6B705C] dark:text-text-secondary mt-0.5">
-                    Archive the current planner and start a fresh term with selected subjects or a new schedule PDF.
+                    Archive the current planner and start a fresh schedule.
                   </p>
                 </div>
                 {!newPlannerOpen && (
@@ -471,7 +462,7 @@ export function StudentProfileModal({
                     type="button"
                     variant="secondary"
                     size="sm"
-                    onClick={() => { setNewPlannerModes(plannerModes); setNewPlannerOpen(true); }}
+                    onClick={() => { setNewPlannerModes(plannerModes); setSelectedSubjects(subjectOptions.slice(0, 5)); setNewPlannerOpen(true); }}
                   >
                     <FolderPlus className="h-3.5 w-3.5" />
                     Create New Planner
@@ -492,13 +483,13 @@ export function StudentProfileModal({
                     />
                   </div>
 
-                  <PlannerModePicker value={newPlannerModes} onChange={setNewPlannerModes} />
+                  <PlannerModePicker useCase={useCase} value={newPlannerModes} onChange={setNewPlannerModes} />
                   <div>
                     <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1.5">
-                      Select Subjects
+                      Select {workspaceLabels.categories}
                     </label>
                     <div className="flex flex-wrap gap-1.5">
-                      {STANDARD_SUBJECTS.slice(0, 12).map((subj) => {
+                      {subjectOptions.map((subj) => {
                         const active = selectedSubjects.includes(subj);
                         return (
                           <button
@@ -522,7 +513,7 @@ export function StudentProfileModal({
                       <Input
                         value={customSubject}
                         onChange={(e) => setCustomSubject(e.target.value)}
-                        placeholder="Add custom subject..."
+                        placeholder={`Add a custom ${workspaceLabels.category.toLowerCase()}…`}
                         className="h-8 text-xs"
                       />
                       <Button
@@ -544,7 +535,7 @@ export function StudentProfileModal({
                       className="h-4 w-4 accent-[#3A422E] dark:accent-accent-primary"
                     />
                     <span className="text-xs font-medium text-[#2B2D26] dark:text-text-primary">
-                      Create starter kickoff sessions for selected subjects
+                      Create starter sessions for the selected {workspaceLabels.categories.toLowerCase()}
                     </span>
                   </label>
 
@@ -557,7 +548,7 @@ export function StudentProfileModal({
                     >
                       Cancel
                     </Button>
-                    <Button
+                    {pdfEnabled && <Button
                       type="button"
                       variant="secondary"
                       size="sm"
@@ -566,7 +557,7 @@ export function StudentProfileModal({
                     >
                       <Upload className="h-3.5 w-3.5" />
                       Initialize & Import PDF
-                    </Button>
+                    </Button>}
                     <Button
                       type="button"
                       size="sm"

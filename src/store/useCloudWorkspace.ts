@@ -42,8 +42,9 @@ export function useCloudWorkspace({ client, session }: Account) {
         if (!bootstrapped.current) {
           try { changes = JSON.parse(localStorage.getItem(cacheKey) ?? '{}'); } catch { /* ignore stale cache */ }
         }
+        const previous = bootstrapped.current ? base.current : undefined;
         base.current = remote;
-        publish(decodeWorkspace(applyPatch(remote, changes)));
+        publish(decodeWorkspace(applyPatch(remote, changes, previous)));
         bootstrapped.current = true;
         setLoaded(true);
         savePending();
@@ -58,9 +59,10 @@ export function useCloudWorkspace({ client, session }: Account) {
         setStatus('Syncing…');
         const result = await writeWorkspace(client, before.revision, patch);
         if (!mounted.current) return false;
-        const edits = diffWorkspace(result.conflict ? before : sent, encodeWorkspace(current.current));
+        const previous = result.conflict ? before : sent;
+        const edits = diffWorkspace(previous, encodeWorkspace(current.current));
         base.current = result.workspace;
-        publish(decodeWorkspace(applyPatch(result.workspace, edits)));
+        publish(decodeWorkspace(applyPatch(result.workspace, edits, previous)));
         savePending();
         if (attempt === 3 && Object.keys(diffWorkspace(base.current, encodeWorkspace(current.current))).length) {
           throw new Error('Workspace changed on another device. Retry sync.');

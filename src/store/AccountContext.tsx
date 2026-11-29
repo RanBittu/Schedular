@@ -1,8 +1,12 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { removeAccountAvatars } from '@/services/avatars';
 import { saveBrowserGeminiKey } from '@/services/ai';
 import { authStorageKey, supabase, type Account } from '@/services/cloud';
 import { saveLocalDatabase } from '@/services/storage';
+
+const AccountStatusContext = createContext<'local' | 'loading' | 'signed-out' | 'signed-in'>('local');
+export const useAccountStatus = () => useContext(AccountStatusContext);
 
 const AccountContext = createContext<(Account & { deleteAccount: () => Promise<void> }) | undefined>(undefined);
 
@@ -10,7 +14,7 @@ export function useAccount() {
   return useContext(AccountContext);
 }
 
-export function AccountProvider({ children, signedOut }: { children: ReactNode; signedOut: ReactNode }) {
+export function AccountProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
 
   const [deleted, setDeleted] = useState(false);
@@ -36,16 +40,16 @@ export function AccountProvider({ children, signedOut }: { children: ReactNode; 
   }, []);
 
   if (!supabase) return children;
-  if (session === undefined) return <p role="status" className="p-8 text-text-secondary">Checking sign-in…</p>;
-  if (!session) return <>
-    {signedOut}
+  if (!session) return <AccountStatusContext.Provider value={session === undefined ? 'loading' : 'signed-out'}>
+    {children}
     {deleted && <p role="status" className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-sm rounded-xl bg-success-bg p-4 text-sm font-semibold text-success-text shadow-card">
       Your account and planner data have been deleted.
     </p>}
-  </>;
+  </AccountStatusContext.Provider>;
 
   const client = supabase;
   const deleteAccount = async () => {
+    await removeAccountAvatars({ client, session });
     const { error } = await client.rpc('delete_user_account');
     if (error) throw new Error(error.message);
     const userId = session.user.id;
@@ -68,7 +72,7 @@ export function AccountProvider({ children, signedOut }: { children: ReactNode; 
     void client.auth.signOut({ scope: 'local' }).catch(() => { /* Auth was removed by the RPC. */ });
   };
 
-  return <AccountContext.Provider value={{ client, session, deleteAccount }}>
-    {children}
-  </AccountContext.Provider>;
+  return <AccountStatusContext.Provider value="signed-in">
+    <AccountContext.Provider value={{ client, session, deleteAccount }}>{children}</AccountContext.Provider>
+  </AccountStatusContext.Provider>;
 }

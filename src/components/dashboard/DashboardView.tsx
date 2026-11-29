@@ -1,6 +1,7 @@
 import { CalendarRange, ListTodo, Plus, Timer, Upload } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Button, Card } from '@/components/ui/Primitives';
+import { CheckInStreak } from './CheckInStreak';
 import { KpiBentoRow } from './KpiBentoRow';
 import { WeeklyCalendarStrip } from './WeeklyCalendarStrip';
 import { TestPerformanceChart } from './TestPerformanceChart';
@@ -13,7 +14,7 @@ interface DashboardViewProps {
 }
 
 export function DashboardView({ onOpenPdfImport, onOpenWeeklyPlanner }: DashboardViewProps) {
-  const { activeStudent, setActiveView, plannerModes, db, today } = useScheduler();
+  const { activeStudent, setActiveView, plannerModes, db, today, useCase, pdfEnabled, workspaceLabels } = useScheduler();
 
   const hasDailyPlanner = plannerModes.includes('planner');
   const hasTodoList = plannerModes.includes('todos');
@@ -29,7 +30,7 @@ export function DashboardView({ onOpenPdfImport, onOpenWeeklyPlanner }: Dashboar
             Dashboard
           </h1>
           <p className="text-sm text-[#6B705C] dark:text-text-secondary mt-0.5">
-            Plan, track attendance, and analyze test readiness for{' '}
+            {useCase === 'study' ? 'Plan, track attendance, and analyze test readiness for ' : 'Your workspace for '}
             <span className="font-semibold text-[#2B2D26] dark:text-text-primary">
               {activeStudent.name}
             </span>
@@ -38,14 +39,14 @@ export function DashboardView({ onOpenPdfImport, onOpenWeeklyPlanner }: Dashboar
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button variant="primary" onClick={onOpenPdfImport}>
+          {pdfEnabled && <Button variant="primary" onClick={onOpenPdfImport}>
             <Upload className="h-4 w-4" />
             Import Schedule PDF
-          </Button>
-          <Button variant="outline" onClick={() => setActiveView('tests')}>
+          </Button>}
+          {useCase !== 'personal' && <Button variant="outline" onClick={() => setActiveView('tests')}>
             <Plus className="h-4 w-4" />
-            Log Test Score
-          </Button>
+            {useCase === 'study' ? 'Log Test Score' : `Open ${workspaceLabels.tracker}`}
+          </Button>}
           {hasDailyPlanner && <Button variant="secondary" onClick={onOpenWeeklyPlanner}>
             <CalendarRange className="h-4 w-4" />
             Weekly Planner
@@ -54,28 +55,24 @@ export function DashboardView({ onOpenPdfImport, onOpenWeeklyPlanner }: Dashboar
       </div>
 
       {/* 4-Column Top Summary Bento Grid */}
-      <KpiBentoRow />
+      {useCase === 'study' && <KpiBentoRow />}
+      <CheckInStreak />
 
       {hasTodoList && <Card className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
         <div className="min-w-0">
-          <h2 className="flex items-center gap-2 font-bold"><ListTodo size={18} />Today’s To-Do List</h2>
+          <h2 className="flex items-center gap-2 font-bold"><ListTodo size={18} />Today’s {workspaceLabels.todos}</h2>
           <p className="mt-1 text-sm text-text-secondary">{tasks.length ? `${completed} of ${tasks.length} tasks complete` : 'No tasks for today.'}</p>
         </div>
-        <Button variant="outline" onClick={() => setActiveView('todos')}>Open To-Do List</Button>
+        <Button variant="outline" onClick={() => setActiveView('todos')}>Open {workspaceLabels.todos}</Button>
       </Card>}
 
       {/* 7-Day Interactive Weekly Plan Calendar Strip */}
       {hasDailyPlanner && <WeeklyCalendarStrip onOpenWeeklyPlanner={onOpenWeeklyPlanner} />}
 
-      {/* Middle Bento Grid: Test Performance Chart + Upcoming Tests & Catch-Up Queue */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12 xl:items-stretch">
-        <div className="xl:col-span-7 flex min-w-0">
-          <TestPerformanceChart />
-        </div>
-        <div className="xl:col-span-5 flex min-w-0">
-          <UpcomingAndCatchUpCard />
-        </div>
-      </div>
+      {useCase !== 'personal' && <div className={`grid gap-5 ${useCase === 'study' ? 'xl:grid-cols-[7fr_5fr]' : ''}`}>
+        {useCase === 'study' && <div className="flex min-w-0"><TestPerformanceChart /></div>}
+        <div className="flex min-w-0"><UpcomingAndCatchUpCard /></div>
+      </div>}
 
       {/* Bottom grid: syllabus progress plus a dedicated timer-page shortcut. */}
       <div className={`grid grid-cols-1 gap-5 ${hasDailyPlanner ? "lg:grid-cols-12" : ""}`}>
@@ -90,10 +87,10 @@ export function DashboardView({ onOpenPdfImport, onOpenWeeklyPlanner }: Dashboar
           >
             <span className="rounded-xl bg-[#CCD5AE]/15 p-3 text-[#DDA978]"><Timer className="h-6 w-6" /></span>
             <div>
-              <p className="text-xl font-extrabold">Focus Timer</p>
+              <p className="text-xl font-extrabold">{workspaceLabels.timer}</p>
               <p className="mt-1 text-sm text-[#CCD5AE]">Open a calm, full-page focus session with custom minutes and progress tracking.</p>
             </div>
-            <span className="text-sm font-bold text-[#FEFAE0] group-hover:text-[#DDA978]">Open Focus Timer →</span>
+            <span className="text-sm font-bold text-[#FEFAE0] group-hover:text-[#DDA978]">Open {workspaceLabels.timer} →</span>
           </button>
         </div>
       </div>

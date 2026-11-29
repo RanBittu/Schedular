@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { BookOpenCheck, Eye, EyeOff, Moon, Sun } from 'lucide-react';
+import { Eye, EyeOff, Moon, Sun } from 'lucide-react';
 import { plainText } from '@/utils/plainText';
 import { supabase } from '@/services/cloud';
 import { useTheme } from '@/store/ThemeContext';
 import { Button, Card, Input } from '@/components/ui/Primitives';
+import { SchedulerLogo } from '@/components/ui/SchedulerLogo';
 
-export function AuthView() {
+export function AuthView({ initiallyCreating = false }: { initiallyCreating?: boolean }) {
   const { isDark, toggleTheme } = useTheme();
-  const [create, setCreate] = useState(false);
+  const [create, setCreate] = useState(initiallyCreating);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -108,9 +109,9 @@ export function AuthView() {
         {isDark ? <Sun size={16} /> : <Moon size={16} />}
       </Button>
       <Card className="w-full max-w-md space-y-5 p-6 sm:p-8">
-        <div className="flex items-center gap-2 text-sm font-bold">
-          <BookOpenCheck className="text-accent-primary" size={20} /> Scheduler
-        </div>
+        <a href="/" className="inline-flex items-center gap-2 text-sm font-bold">
+          <SchedulerLogo size={26} /> Scheduler
+        </a>
         <h1 className="text-2xl font-extrabold">{create ? 'Create account' : 'Log in'}</h1>
         <form noValidate className="space-y-3" onSubmit={(event) => void submit(event)}>
           {create && <label className="block text-sm font-semibold">Name<Input className="mt-1" autoComplete="name" required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} /></label>}
@@ -128,7 +129,9 @@ export function AuthView() {
           {error && <p role="alert" className="rounded-lg bg-danger-bg p-2 text-sm text-danger-text">{error}</p>}
           {message && <p role="status" className="text-sm text-success-text">{message}</p>}
           <Button type="submit" className="w-full" disabled={pending}>{create ? 'Create account' : 'Log in'}</Button>
-          <Button type="button" className="w-full" variant="outline" disabled={pending} onClick={() => void google()}>Continue with Google</Button>
+          <Button type="button" className="w-full !gap-3 !border-[#dadce0] !bg-white !text-[#1f1f1f] hover:!bg-[#f4f7ff]" variant="outline" disabled={pending} onClick={() => void google()}>
+            <img src="/brand/google-g.svg" alt="" width={18} height={18} />Continue with Google
+          </Button>
         </form>
         <button type="button" className="text-sm font-semibold text-text-secondary underline" disabled={pending} onClick={() => { setCreate(!create); setPassword(''); setVisible(false); setError(''); setMessage(''); }}>
           {create ? 'Already have an account? Log in' : 'New to Scheduler? Create an account'}

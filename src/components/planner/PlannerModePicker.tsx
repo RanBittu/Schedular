@@ -1,16 +1,19 @@
 import { useId } from 'react';
-import type { PlannerMode } from '@/types/scheduler';
+import { workspaceModes } from '@/services/workspaceModes';
+import type { PlannerMode, UseCase } from '@/types/scheduler';
 
 const MODES = [
   { id: 'planner', label: 'Daily Planner', description: 'Schedule subjects, chapters, and tests.' },
   { id: 'todos', label: 'To-Do List', description: 'Track daily tasks and revision.' },
 ] as const;
 
-export function PlannerModePicker({ value, onChange }: {
+export function PlannerModePicker({ value, onChange, useCase = 'study' }: {
   value: PlannerMode[];
+  useCase?: UseCase;
   onChange: (modes: PlannerMode[]) => void;
 }) {
   const errorId = useId();
+  const labels = workspaceModes[useCase];
   return (
     <fieldset className="min-w-0" aria-describedby={value.length ? undefined : errorId}>
       <legend className="mb-2 text-xs font-bold">Planner modes</legend>
@@ -26,8 +29,8 @@ export function PlannerModePicker({ value, onChange }: {
                 onChange={() => onChange(checked ? value.filter((mode) => mode !== id) : [...value, id])}
               />
               <span className="text-sm text-text-primary">
-                <span className="block font-semibold">{label}</span>
-                <span className="block text-xs text-text-secondary">{description}</span>
+                <span className="block font-semibold">{useCase === 'study' ? label : labels[id]}</span>
+                <span className="block text-xs text-text-secondary">{useCase === 'study' ? description : id === 'planner' ? `Schedule ${labels.topics.toLowerCase()} across your week.` : 'Plan and check off daily tasks.'}</span>
               </span>
             </label>
           );

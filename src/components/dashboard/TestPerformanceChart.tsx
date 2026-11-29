@@ -6,20 +6,21 @@ import { Button, Card } from '@/components/ui/Primitives';
 import { detectWeakestSubject } from '@/utils/gradeUtils';
 import { formatShortDate } from '@/utils/dateUtils';
 
-const SUBJECTS = ['Maths', 'Science', 'Social Science', 'English', 'Hindi', 'IT-402'];
+import { subjectKey } from '@/services/subjectCategories';
 
 export function TestPerformanceChart() {
-  const { studentTests, activeStudent, setActiveView } = useScheduler();
+  const { studentTests: allTests, activeStudent, setActiveView, subjectOptions } = useScheduler();
+  const studentTests = allTests.filter((test) => test.kind !== 'review');
   const [selectedSubject, setSubject] = useState('');
   const gradient = useId();
   const target = activeStudent.targetScore ?? 85;
-  const subjects = [...new Set([...SUBJECTS, ...studentTests.map((test) => test.subject)])];
+  const subjects = subjectOptions;
   const subject = subjects.includes(selectedSubject) ? selectedSubject : '';
   const weakest = detectWeakestSubject(studentTests);
   const data = studentTests.flatMap((test) => {
     const { status, marksObtained, maxMarks } = test;
     if (status !== 'graded' || typeof marksObtained !== 'number' || !Number.isFinite(marksObtained) || !maxMarks || maxMarks < 0 ||
-      (subject && test.subject !== subject)) return [];
+      (subject && subjectKey(test.subject) !== subjectKey(subject))) return [];
     return [{
       title: test.title,
       subject: test.subject,
@@ -60,7 +61,7 @@ export function TestPerformanceChart() {
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span><strong>Revision priority</strong> · {weakest.subject} · {weakest.averagePct}% average</span>
           </p>
-          <Button size="sm" variant="ghost" onClick={() => setSubject(weakest.subject)}>Filter {weakest.subject}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setSubject(subjects.find((item) => subjectKey(item) === subjectKey(weakest.subject)) ?? '')} disabled={!subjects.some((item) => subjectKey(item) === subjectKey(weakest.subject))}>Filter {weakest.subject}</Button>
         </div>
       )}
       <div className="flex min-h-[205px] flex-1 flex-col" aria-label={`Test performance chart. Target ${target}%`}>

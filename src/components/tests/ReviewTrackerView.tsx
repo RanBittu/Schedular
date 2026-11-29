@@ -1,0 +1,94 @@
+import { useState } from 'react';
+import { Check, ClipboardList, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { useScheduler } from '@/store/SchedulerContext';
+import { Badge, Button, Card, Input, Select } from '@/components/ui/Primitives';
+import { SubjectSelect } from '@/components/ui/SubjectSelect';
+import { subjectKey } from '@/services/subjectCategories';
+import { formatDisplayDate } from '@/utils/dateUtils';
+import { TestTrackerView } from './TestTrackerView';
+
+export function ReviewTrackerView() {
+  const { studentTests, subjectOptions, subjectStyle, workspaceLabels, useCase, today, globalSearch,
+    addManualTest, toggleReviewComplete, deleteTest, pdfEnabled } = useScheduler();
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState(subjectOptions[0] ?? '');
+  const [date, setDate] = useState('');
+  const [filter, setFilter] = useState('');
+  const [status, setStatus] = useState('all');
+  const [academic, setAcademic] = useState(false);
+  const query = globalSearch.trim().toLowerCase();
+  const shown = studentTests.filter((item) => item.kind === 'review'
+    && (!filter || !subjectOptions.includes(filter) || subjectKey(filter) === subjectKey(item.subject))
+    && (status === 'all' || item.status === status)
+    && (!query || `${item.title} ${item.subject} ${item.date}`.toLowerCase().includes(query)));
+  const work = useCase === 'work';
+  const entryName = work ? 'deadline or review' : 'milestone';
+
+  if (academic && pdfEnabled) return <div className="space-y-4">
+    <Button variant="outline" onClick={() => setAcademic(false)}>Back to {workspaceLabels.tracker}</Button>
+    <TestTrackerView />
+  </div>;
+
+  return <section className="space-y-4">
+    <div className="flex flex-wrap items-end justify-between gap-2">
+      <div><h1 className="text-2xl font-extrabold sm:text-3xl">{workspaceLabels.tracker}</h1>
+        <p className="mt-1 text-sm text-text-secondary">Set due dates and track what’s finished.</p></div>
+      {pdfEnabled && <Button variant="outline" onClick={() => setAcademic(true)}>Academic scorecard</Button>}
+    </div>
+    <Card className="p-3 sm:p-5">
+      <form className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] xl:items-end" onSubmit={(event) => {
+        event.preventDefault();
+        if (!title.trim()) return;
+        addManualTest({ title, kind: 'review', subject: category, date: date || today, marksObtained: null, maxMarks: null, notes: '' });
+        setTitle('');
+      }}>
+        <label className="block min-w-0 text-xs font-bold">Title
+          <Input className="mt-1" maxLength={200} required placeholder={`Add a ${entryName}`} value={title} onChange={(event) => setTitle(event.target.value)} />
+        </label>
+        <div className="min-w-0">
+          <p className="mb-1 text-xs font-bold">{workspaceLabels.category}</p>
+          <SubjectSelect value={category} onChange={setCategory} />
+        </div>
+        <label className="block min-w-0 text-xs font-bold">Due date
+          <Input className="mt-1" type="date" required value={date || today} onChange={(event) => setDate(event.target.value)} />
+        </label>
+        <Button type="submit" disabled={!title.trim()}><Plus size={16} /> Add</Button>
+      </form>
+    </Card>
+    <Card className="space-y-3 p-3 sm:p-5">
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Select aria-label={`Filter by ${workspaceLabels.category.toLowerCase()}`} value={subjectOptions.includes(filter) ? filter : ''} onChange={(event) => setFilter(event.target.value)}>
+          <option value="">All {workspaceLabels.categories.toLowerCase()}</option>
+          {subjectOptions.map((option) => <option key={option}>{option}</option>)}
+        </Select>
+        <Select aria-label="Filter by status" value={status} onChange={(event) => setStatus(event.target.value)}>
+          <option value="all">All statuses</option><option value="pending">Open</option><option value="graded">Complete</option>
+        </Select>
+      </div>
+      {!shown.length && <p className="flex items-center gap-2 rounded-xl bg-bg-elevated p-4 text-sm text-text-secondary"><ClipboardList size={17} /> No entries match these filters.</p>}
+      <ul className="divide-y divide-border-subtle">
+        {shown.map((item) => {
+          const done = item.status === 'graded';
+          return <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+            <div className="min-w-0 flex-1 basis-32">
+              <p className="break-words text-sm font-bold">{item.title}</p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-text-secondary">
+                <span className="size-2 rounded-full" style={{ backgroundColor: subjectStyle(item.subject).dot }} />
+                {item.subject || 'Uncategorized'} · {formatDisplayDate(item.date)}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <Badge tone={done ? 'sage' : item.date < today ? 'terracotta' : 'neutral'}>
+                {done ? 'Complete' : item.status === 'not_conducted' || item.status === 'holiday' ? 'Cancelled' : item.date < today ? 'Overdue' : 'Open'}
+              </Badge>
+              {item.marksObtained === null && <Button size="sm" variant="ghost" aria-label={`${done ? 'Reopen' : 'Complete'} ${item.title}`} onClick={() => toggleReviewComplete(item.id)}>
+                {done ? <RotateCcw size={16} /> : <Check size={16} />}
+              </Button>}
+              <Button size="sm" variant="ghost" aria-label={`Delete ${item.title}`} onClick={() => deleteTest(item.id)}><Trash2 size={16} /></Button>
+            </div>
+          </li>;
+        })}
+      </ul>
+    </Card>
+  </section>;
+}

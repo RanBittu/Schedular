@@ -1,4 +1,5 @@
 import { defaultPreference } from '@/services/ai';
+import { canImportPdf } from '@/services/workspaceModes';
 import type { AppSettings, SchedulerDatabase, StudentProfile } from '@/types/scheduler';
 
 export const defaultSettings: AppSettings = {
@@ -11,7 +12,7 @@ export const defaultSettings: AppSettings = {
 };
 
 export function newWorkspace(
-  profile: Pick<StudentProfile, 'id' | 'email' | 'name' | 'grade' | 'plannerModes'>,
+  profile: Pick<StudentProfile, 'id' | 'email' | 'name' | 'grade' | 'plannerModes' | 'useCase' | 'avatar'>,
   theme: SchedulerDatabase['theme'],
 ): SchedulerDatabase {
   const student: StudentProfile = {
@@ -20,7 +21,7 @@ export function newWorkspace(
     avatarBg: '#CCD5AE',
     targetAttendance: 85,
     targetScore: 85,
-    needsFirstPdfImport: profile.plannerModes?.includes('planner') ?? true,
+    needsFirstPdfImport: canImportPdf(profile) && (profile.plannerModes?.includes('planner') ?? true),
   };
   return {
     students: [student], activeStudentId: student.id, studyDays: [], attendanceRecords: [],

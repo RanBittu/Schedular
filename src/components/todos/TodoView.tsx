@@ -5,16 +5,16 @@ import { Badge, Button, Card, Input, Select } from '@/components/ui/Primitives';
 import { addDays, formatDisplayDate, toIsoDate } from '@/utils/dateUtils';
 import type { TodoPriority } from '@/types/scheduler';
 
-const SUBJECTS = ['Maths', 'Science', 'Social Science', 'English', 'Hindi', 'IT-402', 'General'];
 const PRIORITY: Record<TodoPriority, 'terracotta' | 'bronze' | 'neutral'> = {
   High: 'terracotta', Medium: 'bronze', Low: 'neutral',
 };
 
 export function TodoView() {
-  const { activeStudent, db, today, addTodo, toggleTodo, deleteTodo } = useScheduler();
+  const { activeStudent, db, today, addTodo, toggleTodo, deleteTodo, subjectOptions, subjectStyle, workspaceLabels, useCase } = useScheduler();
   const [pickedDate, setPickedDate] = useState('');
   const [title, setTitle] = useState('');
-  const [subject, setSubject] = useState('General');
+  const [selectedSubject, setSubject] = useState(subjectOptions[0] ?? '');
+  const subject = subjectOptions.includes(selectedSubject) ? selectedSubject : '';
   const [priority, setPriority] = useState<TodoPriority>('Medium');
   const date = pickedDate || today;
   const tasks = (db.todos ?? []).filter((todo) => todo.studentId === activeStudent.id && todo.date === date);
@@ -26,7 +26,7 @@ export function TodoView() {
     <div className="mx-auto max-w-4xl space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold">{date === today ? 'Today’s To-Do List' : 'To-Do List'}</h1>
+          <h1 className="text-3xl font-extrabold">{date === today ? `Today’s ${workspaceLabels.todos}` : workspaceLabels.todos}</h1>
           <p className="mt-1 text-sm text-text-secondary">{formatDisplayDate(date)}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -52,9 +52,10 @@ export function TodoView() {
             addTodo({ title, subject, priority, dueDate: date });
             setTitle('');
           }}>
-            <Input aria-label="Task title" placeholder="Add a task or revision topic" value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} />
-            <Select aria-label="Subject" value={subject} onChange={(event) => setSubject(event.target.value)}>
-              {SUBJECTS.map((item) => <option key={item}>{item}</option>)}
+            <Input aria-label="Task title" placeholder={useCase === 'study' ? 'Add a task or revision topic' : 'Add a task'} value={title} maxLength={200} onChange={(event) => setTitle(event.target.value)} />
+            <Select aria-label={workspaceLabels.category} value={subject} onChange={(event) => setSubject(event.target.value)}>
+              <option value="">Uncategorized</option>
+              {subjectOptions.map((item) => <option key={item}>{item}</option>)}
             </Select>
             <Select aria-label="Priority" value={priority} onChange={(event) => setPriority(event.target.value as TodoPriority)}>
               {Object.keys(PRIORITY).map((item) => <option key={item}>{item}</option>)}
@@ -78,7 +79,7 @@ export function TodoView() {
                     {task.title}
                   </span>
                   <div className="mt-1 flex flex-wrap gap-1.5">
-                    <Badge>{task.subject}</Badge>
+                    <Badge><span className="size-2 rounded-full" style={{ backgroundColor: subjectStyle(task.subject).dot }} />{task.subject || 'Uncategorized'}</Badge>
                     <Badge tone={PRIORITY[task.priority]}>{task.priority}</Badge>
                     {task.dueDate < task.date && <Badge tone="neutral" title={`Originally due ${formatDisplayDate(task.dueDate)}`}>Rolled over</Badge>}
                   </div>

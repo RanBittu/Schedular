@@ -91,12 +91,11 @@ const SUBJECT_COLOR_MAP: Record<string, { bg: string; text: string; dot: string 
   General: { bg: 'bg-[#F3EFE0]', text: 'text-[#4A4E3F]', dot: '#6B705C' },
 };
 
-export function getSubjectBadgeStyle(subject: string) {
-  return (
-    SUBJECT_COLOR_MAP[subject] ?? {
-      bg: 'bg-[#FAEDCD]',
-      text: 'text-[#2B2D26]',
-      dot: '#D4A373',
-    }
-  );
+export function getSubjectBadgeStyle(subject: string, color?: string) {
+  const style = Object.prototype.hasOwnProperty.call(SUBJECT_COLOR_MAP, subject) ? SUBJECT_COLOR_MAP[subject] : {
+    bg: 'bg-[#FAEDCD]',
+    text: 'text-[#2B2D26]',
+    dot: '#D4A373',
+  };
+  return { ...style, dot: color ?? style.dot };
 }

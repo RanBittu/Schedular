@@ -197,6 +197,7 @@
 
   .tracker-table td:first-child,
   .tracker-table td[colspan],
+  .tracker-table td[data-wide],
   .tracker-table td[data-label="Chapter / topic"],
   .tracker-table td[data-label="Planned schedule"],
   .tracker-table td[data-label="Mark attendance"],
@@ -254,3 +255,32 @@
     translate: 0 1px;
   }
 }
+
+.profile-avatar {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 999px;
+  font-weight: 800;
+}
+.profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.profile-avatar svg { width: 57%; height: 57%; }
+.avatar-grid { display: grid; grid-template-columns: repeat(5, minmax(42px, 52px)); gap: 9px; }
+.avatar-grid button { aspect-ratio: 1; border: 2px solid transparent; padding: 2px; border-radius: 999px; transition: transform .22s; animation: profile-arrive .34s both; }
+.avatar-grid button:hover { transform: translateY(-3px); }
+.avatar-grid button[aria-pressed="true"] { border-color: var(--accent-primary); }
+.avatar-grid button[aria-pressed="true"] .profile-avatar,
+.mode-card:has(:checked) .mode-card-icon { animation: profile-pop .36s both; }
+.mode-card { display: flex; align-items: center; gap: 11px; cursor: pointer; border: 1px solid var(--border-subtle); background: var(--bg-elevated); padding: 13px; border-radius: 13px; animation: profile-arrive .35s both; transition: background .2s, border-color .2s; }
+.mode-card:hover, .mode-card:has(:checked) { border-color: var(--accent-primary); background: var(--success-bg); }
+.mode-card:focus-within { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+.mode-card-icon { flex-shrink: 0; color: var(--text-secondary); }
+.profile-step { animation: profile-arrive .34s both; }
+@keyframes profile-arrive { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes profile-pop { 40% { transform: scale(1.18) rotate(-7deg); } 73% { transform: scale(.94); } }
+@media (prefers-reduced-motion: reduce) {
+  .profile-step, .avatar-grid button, .mode-card, .avatar-grid button[aria-pressed="true"] .profile-avatar, .mode-card:has(:checked) .mode-card-icon { animation: none; transition: none; }
+}
+
+@media (max-width: 375px) { .avatar-grid { grid-template-columns: repeat(4, minmax(0, 52px)); } }

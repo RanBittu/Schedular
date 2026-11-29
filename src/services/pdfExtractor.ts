@@ -29,6 +29,15 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 }
 
 type Layout = ReturnType<typeof readTimetablePage>;
+const maxOcrPixels = 8_000_000;
+const maxOcrEdge = 4096;
+
+function boundedOcrScale(width: number, height: number, preferred: number) {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    throw new Error('This file has invalid page dimensions.');
+  }
+  return Math.min(preferred, Math.sqrt(maxOcrPixels / (width * height)), maxOcrEdge / Math.max(width, height));
+}
 
 async function createOcrWorker(onProgress?: ProgressCallback) {
   const worker = await createWorker('eng+hin', 1, {
@@ -66,7 +75,7 @@ function readOcrLayout(data: Page, columns?: Layout['columns'], scale?: number):
 }
 
 function prepareTimetableContrast(context: CanvasRenderingContext2D, width: number, height: number) {
-  if (width * height > 8_000_000) return;
+  if (width * height > maxOcrPixels) return;
   const image = context.getImageData(0, 0, width, height);
   const { data } = image;
   const darkColumns = new Uint32Array(width);
@@ -130,11 +139,11 @@ async function readPdfLayouts(pdf: pdfjsLib.PDFDocumentProxy, onProgress?: Progr
         scannedPages++;
         onProgress?.(`Reading scanned page ${number} of ${pdf.numPages}…`);
         worker ??= await createOcrWorker(onProgress);
-        const scale = 2;
+        const scale = boundedOcrScale(viewport.width, viewport.height, 2);
         const scan = page.getViewport({ scale });
         const canvas = document.createElement('canvas');
-        canvas.width = Math.ceil(scan.width);
-        canvas.height = Math.ceil(scan.height);
+        canvas.width = Math.max(1, Math.floor(scan.width));
+        canvas.height = Math.max(1, Math.floor(scan.height));
         const context = canvas.getContext('2d');
         if (!context) throw new Error('Browser OCR could not open the scanned page.');
         try {
@@ -164,11 +173,12 @@ async function readImageLayout(file: File, onProgress?: ProgressCallback) {
     try {
       const context = canvas && canvas.getContext('2d', { alpha: false, willReadFrequently: true });
       if (context && canvas && bitmap) {
-        canvas.width = bitmap.width;
-        canvas.height = bitmap.height;
+        const scale = boundedOcrScale(bitmap.width, bitmap.height, 1);
+        canvas.width = Math.max(1, Math.floor(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.floor(bitmap.height * scale));
         context.fillStyle = '#fff';
         context.fillRect(0, 0, canvas.width, canvas.height);
-        context.drawImage(bitmap, 0, 0);
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
         prepareTimetableContrast(context, canvas.width, canvas.height);
       }
       const { data } = await worker.recognize(context && canvas ? canvas : file, undefined, { blocks: true });
@@ -720,7 +730,7 @@ export async function extractScheduleFromFile(file: File, onProgress?: ProgressC
   if (isPdf) {
     onProgress?.('Reading PDF structure…');
     const loadingTask = pdfjsLib.getDocument({
-      data: await file.arrayBuffer(), useSystemFonts: true, isEvalSupported: false,
+      data: await file.arrayBuffer(), useSystemFonts: true, isEvalSupported: false, maxImageSize: 32_000_000,
     });
     try {
       ({ layouts, scannedPages, skippedPages } = await readPdfLayouts(await loadingTask.promise, onProgress));

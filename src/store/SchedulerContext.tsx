@@ -14,7 +14,13 @@ import {
   FocusSession,
   PlannerMode,
   TodoItem,
+  SubjectCategory,
+  UseCase,
 } from '@/types/scheduler';
+import { canImportPdf, defaultPlannerModes, getUseCase, workspaceModes } from '@/services/workspaceModes';
+import { getSubjectCatalog, getWorkspaceCategories, restoreSubjectDefaults, subjectKey, updateSubjectCatalog, type SubjectAction } from '@/services/subjectCategories';
+import { maxFocusSeconds } from '@/services/focusTime';
+import { getSubjectBadgeStyle } from '@/utils/gradeUtils';
 import { plainText } from '@/utils/plainText';
 import { addDays, getDayName, isIsoCalendarDate, toIsoDate } from '@/utils/dateUtils';
 
@@ -22,6 +28,14 @@ interface SchedulerContextValue {
   db: SchedulerDatabase;
   activeStudent: StudentProfile;
   studentStudyDays: StudyDayItem[];
+  useCase: UseCase;
+  workspaceLabels: (typeof workspaceModes)[UseCase];
+  pdfEnabled: boolean;
+  categories: SubjectCategory[];
+  subjectOptions: string[];
+  subjectStyle: (name: string) => ReturnType<typeof getSubjectBadgeStyle>;
+  changeCategory: (action: SubjectAction) => void;
+  setUseCase: (mode: UseCase) => void;
   studentAttendance: AttendanceRecord[];
   studentTests: TestRecord[];
   studentFocusSessions: FocusSession[];
@@ -49,6 +63,8 @@ interface SchedulerContextValue {
         | 'email'
         | 'initials'
         | 'avatarBg'
+        | 'avatar'
+        | 'academicPdf'
         | 'targetAttendance'
         | 'targetScore'
         | 'targetExam'
@@ -82,6 +98,7 @@ interface SchedulerContextValue {
   markTestNotConducted: (testId: string, notes?: string) => void;
   addManualTest: (payload: {
     title: string;
+    kind?: TestRecord['kind'];
     subject: string;
     date: string;
     marksObtained: number | null;
@@ -89,7 +106,8 @@ interface SchedulerContextValue {
     notes: string;
   }) => void;
   deleteTest: (testId: string) => void;
-  recordFocusSession: (subject: string, durationMinutes: number) => void;
+  toggleReviewComplete: (id: string) => void;
+  recordFocusSession: (subject: string, durationSeconds: number) => void;
   updateSettings: (partial: Partial<AppSettings>) => void;
   resetAllData?: () => void;
   skipFirstPdfImport: () => void;
@@ -205,11 +223,35 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     [db.focusSessions, activeStudent.id]
   );
 
+  const useCase = getUseCase(activeStudent.useCase);
+  const workspaceLabels = workspaceModes[useCase];
+  const pdfEnabled = canImportPdf(activeStudent);
+  const categories = useMemo(() => getWorkspaceCategories(db, activeStudent.id, useCase), [db, activeStudent.id, useCase]);
+  const subjectOptions = useMemo(() => categories.filter(({ active }) => active).map(({ name }) => name), [categories]);
+  const subjectStyle = (name: string) => getSubjectBadgeStyle(name, categories.find((item) => subjectKey(item.name) === subjectKey(name))?.color);
+  const changeCategory = (action: SubjectAction) => setDb((previous) => updateSubjectCatalog(previous, activeStudent.id, useCase, action));
+  const setUseCase = (mode: UseCase) => {
+    setDb((previous) => {
+      const student = previous.students.find(({ id }) => id === activeStudent.id);
+      if (!student || getUseCase(student.useCase) === mode) return previous;
+      const previousMode = getUseCase(student.useCase);
+      const catalog = getSubjectCatalog(previous, student.id, previousMode);
+      const categoryModes = student.categoryModes ?? [previousMode];
+      const modes = student.plannerModes?.length ? student.plannerModes : DEFAULT_PLANNER_MODES;
+      const plannerModes = [...new Set([...modes, ...defaultPlannerModes(mode)])];
+      return {
+        ...previous,
+        students: previous.students.map((entry) => entry.id === student.id ? { ...entry, useCase: mode, plannerModes, categoryModes: [...new Set([...categoryModes, mode])] } : entry),
+        userSubjects: { ...previous.userSubjects, [student.id]: categoryModes.includes(mode) ? catalog : restoreSubjectDefaults(catalog, mode, false) },
+      };
+    });
+  };
   const plannerModes = activeStudent.plannerModes?.length
     ? activeStudent.plannerModes
     : DEFAULT_PLANNER_MODES;
   const activeView =
-    (requestedView === 'planner' || requestedView === 'todos') && !plannerModes.includes(requestedView)
+    (requestedView === 'tests' && useCase === 'personal' && !pdfEnabled) ||
+    ((requestedView === 'planner' || requestedView === 'todos') && !plannerModes.includes(requestedView))
       ? 'dashboard'
       : requestedView;
 
@@ -283,7 +325,9 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     const newStudent: StudentProfile = {
       id: `stu-${Date.now()}`,
       name: cleanName,
-      grade: plainText(grade) || 'Class 10',
+      grade: plainText(grade) || (useCase === 'study' ? 'Class 10' : ''),
+      useCase,
+      plannerModes: defaultPlannerModes(useCase),
       email: plainText(email) || `${cleanName.toLowerCase().replace(/\s+/g, '.')}@scheduler.edu`,
       initials: initials || 'ST',
       avatarBg: AVATAR_PALETTE[db.students.length % AVATAR_PALETTE.length],
@@ -309,6 +353,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
       return {
         ...prev,
         students: remainingStudents,
+        userSubjects: Object.fromEntries(Object.entries(prev.userSubjects ?? {}).filter(([id]) => id !== studentId)),
         activeStudentId: nextActiveId,
         studyDays: prev.studyDays.filter((d) => d.studentId !== studentId),
         attendanceRecords: (prev.attendanceRecords ?? []).filter(
@@ -331,6 +376,8 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
         | 'email'
         | 'initials'
         | 'avatarBg'
+        | 'avatar'
+        | 'academicPdf'
         | 'targetAttendance'
         | 'targetScore'
         | 'targetExam'
@@ -383,7 +430,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     payload: { plannerName: string; subjects: string[]; seedStarterSessions?: boolean; modes: PlannerMode[] }
   ) => {
     if (!payload.modes.length) return;
-    const cleanName = plainText(payload.plannerName) || 'New Study Planner';
+    const cleanName = plainText(payload.plannerName) || (useCase === 'study' ? 'New Study Planner' : 'New Planner');
     setDb((prev) => {
       const nextStudents = prev.students.map((student) =>
         student.id === studentId
@@ -520,8 +567,9 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
           attendanceRecords: current.filter(
             (a) => !(a.studentId === activeStudent.id && a.date === date)
           ),
-          tests: prev.tests.map((test) =>
+          tests: useCase !== 'study' ? prev.tests : prev.tests.map((test) =>
             test.studentId === activeStudent.id &&
+            test.kind !== 'review' &&
             test.date === date &&
             (test.status === 'missed' || test.status === 'holiday')
               ? { ...test, status: 'pending' as const, notes: '' }
@@ -550,8 +598,8 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
       // Attendance is the source of truth for scheduled tests on the same date.
       // A later Present mark restores a missed/holiday test to pending, but never
       // overwrites a score already recorded by the student.
-      const tests = prev.tests.map((test) => {
-        if (test.studentId !== activeStudent.id || test.date !== date || test.status === 'graded') {
+      const tests = useCase !== 'study' ? prev.tests : prev.tests.map((test) => {
+        if (test.studentId !== activeStudent.id || test.kind === 'review' || test.date !== date || test.status === 'graded') {
           return test;
         }
         if (status === 'absent') {
@@ -594,7 +642,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     items.forEach((item, index) => {
       const topic = plainText(item.topic);
       const subject = plainText(item.subject);
-      if (!topic || !subject || !isIsoCalendarDate(item.date)) return;
+      if (!topic || !isIsoCalendarDate(item.date)) return;
       const uniqueSuffix = `${batchTs}-${index}-${Math.random().toString(36).slice(2, 6)}`;
       const newDayId = `day-${uniqueSuffix}`;
       newDays.push({
@@ -611,6 +659,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
           id: `test-${uniqueSuffix}`,
           studentId: activeStudent.id,
           studyDayId: newDayId,
+          kind: useCase === 'work' || useCase === 'custom' ? 'review' : undefined,
           title: topic,
           subject,
           date: item.date,
@@ -739,6 +788,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
 
   const addManualTest = (payload: {
     title: string;
+    kind?: TestRecord['kind'];
     subject: string;
     date: string;
     marksObtained: number | null;
@@ -756,7 +806,8 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
       id: `manual-test-${Date.now()}`,
       studentId: activeStudent.id,
       title,
-      subject: plainText(payload.subject) || 'General',
+      kind: payload.kind,
+      subject: plainText(payload.subject),
       date: payload.date,
       marksObtained: isGraded ? payload.marksObtained : null,
       maxMarks: isGraded ? payload.maxMarks : null,
@@ -768,6 +819,15 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     setDb((prev) => ({
       ...prev,
       tests: [...prev.tests, newTest],
+    }));
+  };
+
+  const toggleReviewComplete = (id: string) => {
+    setDb((previous) => ({
+      ...previous,
+      tests: previous.tests.map((test) => test.id !== id || test.studentId !== activeStudent.id || test.marksObtained !== null
+        ? test
+        : { ...test, status: test.status === 'graded' ? 'pending' : 'graded' }),
     }));
   };
 
@@ -784,8 +844,8 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     });
   };
 
-  const recordFocusSession = (subject: string, durationMinutes: number) => {
-    if (!plainText(subject) || !Number.isFinite(durationMinutes) || durationMinutes < 1) return;
+  const recordFocusSession = (subject: string, durationSeconds: number) => {
+    if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || durationSeconds > maxFocusSeconds) return;
     setDb((prev) => ({
       ...prev,
       focusSessions: [
@@ -794,7 +854,8 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
           id: `focus-${activeStudent.id}-${Date.now()}`,
           studentId: activeStudent.id,
           subject: plainText(subject),
-          durationMinutes: Math.round(durationMinutes),
+          durationMinutes: durationSeconds / 60,
+          durationSeconds,
           completedAt: new Date().toISOString(),
         },
       ].slice(-250),
@@ -827,6 +888,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
         db,
         activeStudent,
         studentStudyDays,
+        useCase, workspaceLabels, pdfEnabled, categories, subjectOptions, subjectStyle, changeCategory, setUseCase,
         studentAttendance,
         studentTests,
         studentFocusSessions,
@@ -860,6 +922,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
         markTestNotConducted,
         addManualTest,
         deleteTest,
+        toggleReviewComplete,
         recordFocusSession,
         updateSettings,
         resetAllData: workspace.resetAllData,

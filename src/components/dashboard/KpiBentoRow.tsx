@@ -24,7 +24,7 @@ export function KpiBentoRow() {
   const attendancePct = markedTotal > 0 ? Math.round((presentDays / markedTotal) * 100) : 0;
 
   const upcomingTestsNext7Days = studentTests.filter(
-    (t) => t.status === 'pending' && isWithinNextDays(t.date, 7)
+    (t) => t.kind !== 'review' && t.status === 'pending' && isWithinNextDays(t.date, 7)
   ).length;
 
   return (

@@ -39,7 +39,7 @@ export function DeleteAccountButton() {
         }}>
           <p className="text-sm text-text-secondary">
             This permanently erases your profiles, planners, schedule entries, attendance records, to-do items,
-            test scores, focus history, and saved API keys. It also clears this browser’s local Schedular data.
+            test scores, focus history, profile photos, and saved API keys. It also clears this browser’s local Scheduler data.
             This action cannot be undone.
           </p>
           <label className="block text-sm font-semibold">

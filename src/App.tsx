@@ -1,120 +1,47 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { ThemeProvider } from '@/store/ThemeContext';
-import { CloudWorkspace } from '@/components/auth/CloudWorkspace';
-import { AuthView } from '@/components/auth/AuthView';
-import { AccountProvider } from '@/store/AccountContext';
-import { useScheduler } from '@/store/SchedulerContext';
-import { Sidebar } from '@/components/layout/Sidebar';
-import { TopBar } from '@/components/layout/TopBar';
-import { PlannerView } from '@/components/planner/PlannerView';
-import { WeeklyPlannerModal } from '@/components/planner/WeeklyPlannerView';
-import { FocusTimerView } from '@/components/focus/FocusTimerView';
-import { AttendanceView } from '@/components/attendance/AttendanceView';
-import { TestTrackerView } from '@/components/tests/TestTrackerView';
-import { TodoView } from '@/components/todos/TodoView';
-import { SettingsView } from '@/components/settings/SettingsView';
-
-const DashboardView = lazy(async () => ({
-  default: (await import('@/components/dashboard/DashboardView')).DashboardView,
+import { AccountProvider, useAccountStatus } from '@/store/AccountContext';
+const LandingPage = lazy(async () => ({
+  default: (await import('@/components/landing/LandingPage')).LandingPage,
 }));
 
-const PdfImportModal = lazy(async () => ({
-  default: (await import('@/components/planner/PdfImportModal')).PdfImportModal,
+const AuthView = lazy(async () => ({
+  default: (await import('@/components/auth/AuthView')).AuthView,
 }));
 
-function SchedulerShell() {
-  const { activeView, setActiveView, plannerModes } = useScheduler();
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [pdfModalOpen, setPdfModalOpen] = useState(false);
-  const [weeklyPlannerOpen, setWeeklyPlannerOpen] = useState(false);
-  const [importToast, setImportToast] = useState<string | null>(null);
+const WorkspaceRoute = lazy(async () => {
+  const [{ CloudWorkspace }, { SchedulerShell }] = await Promise.all([
+    import('@/components/auth/CloudWorkspace'),
+    import('@/components/layout/SchedulerShell'),
+  ]);
+  return { default: () => <CloudWorkspace><SchedulerShell /></CloudWorkspace> };
+});
 
-  useEffect(() => { setMobileSidebarOpen(false); }, [activeView]);
+// Existing OAuth and email confirmation links return to the root URL.
+const initialUrl = new URL(window.location.href);
+const authCallback = ['code', 'token_hash', 'error', 'error_code'].some((key) => initialUrl.searchParams.has(key))
+  || /(?:^|[&#])(?:access_token|error|error_code)=/.test(initialUrl.hash);
+
+function AppRoutes() {
+  const status = useAccountStatus();
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  const home = path === '/' && !authCallback;
 
   useEffect(() => {
-    const desktop = window.matchMedia('(min-width: 1024px)');
-    const closeOnDesktop = () => { if (desktop.matches) setMobileSidebarOpen(false); };
-    desktop.addEventListener('change', closeOnDesktop);
-    return () => desktop.removeEventListener('change', closeOnDesktop);
-  }, []);
+    if (!home && status === 'signed-in' && path !== '/app') {
+      window.history.replaceState(window.history.state, '', '/app');
+    }
+  }, [home, path, status]);
 
-  useEffect(() => {
-    if (!importToast) return;
-    const timer = window.setTimeout(() => setImportToast(null), 6000);
-    return () => window.clearTimeout(timer);
-  }, [importToast]);
-
-  const handleImported = (summary: { addedDays: number; addedTests: number; skippedDays: number }) => {
-    setImportToast(
-      `Imported ${summary.addedDays} study ${
-        summary.addedDays === 1 ? 'day' : 'days'
-      } and synced ${summary.addedTests} ${
-        summary.addedTests === 1 ? 'test' : 'tests'
-      } to Test Tracker.${summary.skippedDays ? ` Skipped ${summary.skippedDays} existing schedule rows.` : ''}`
-    );
-    if (plannerModes.includes('planner')) setActiveView('planner');
-  };
-
-  return (
-    <div className="flex h-dvh overflow-hidden bg-[#FEFAE0] text-[#2B2D26] dark:bg-bg-main dark:text-text-primary">
-      <Sidebar
-        mobileOpen={mobileSidebarOpen}
-        onCloseMobile={() => setMobileSidebarOpen(false)}
-        onOpenPdfImport={() => setPdfModalOpen(true)}
-      />
-
-      <div className="flex flex-1 flex-col min-w-0 h-full overflow-hidden">
-        <TopBar
-          mobileSidebarOpen={mobileSidebarOpen}
-          onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
-          onOpenPdfImport={() => setPdfModalOpen(true)}
-        />
-
-        <div className="flex-1 overflow-y-auto">
-          <main className="px-3 py-4 sm:px-7 sm:py-6 max-w-[1440px] w-full mx-auto">
-            {importToast && !plannerModes.includes('planner') && (
-              <p role="status" className="mb-4 rounded-xl bg-success-bg p-3 text-sm font-medium text-success-text">{importToast}</p>
-            )}
-            {activeView === 'dashboard' && (
-              <Suspense fallback={<p role="status" className="text-sm text-text-secondary">Opening Dashboard…</p>}>
-                <DashboardView
-                  onOpenPdfImport={() => setPdfModalOpen(true)}
-                  onOpenWeeklyPlanner={() => setWeeklyPlannerOpen(true)}
-                />
-              </Suspense>
-            )}
-            {activeView === 'planner' && (
-              <PlannerView
-                onOpenPdfImport={() => setPdfModalOpen(true)}
-                onOpenWeeklyPlanner={() => setWeeklyPlannerOpen(true)}
-                importToast={importToast}
-              />
-            )}
-            {activeView === 'todos' && <TodoView />}
-            {activeView === 'focus' && <FocusTimerView />}
-            {activeView === 'attendance' && <AttendanceView />}
-            {activeView === 'tests' && <TestTrackerView />}
-            {activeView === 'settings' && <SettingsView onOpenPdfImport={() => setPdfModalOpen(true)} />}
-          </main>
-        </div>
-      </div>
-
-      {pdfModalOpen && (
-        <Suspense fallback={<p role="status" className="fixed bottom-4 right-4 z-50 rounded-xl bg-bg-card p-3 text-sm text-text-primary">Opening PDF import…</p>}>
-          <PdfImportModal open onClose={() => setPdfModalOpen(false)} onImported={handleImported} />
-        </Suspense>
-      )}
-      <WeeklyPlannerModal open={weeklyPlannerOpen && plannerModes.includes('planner')} onClose={() => setWeeklyPlannerOpen(false)} />
-    </div>
-  );
+  if (home) {
+    return <Suspense fallback={null}><LandingPage signedIn={status === 'signed-in'} local={status === 'local'} /></Suspense>;
+  }
+  if (status === 'loading') return <p role="status" className="p-8 text-text-secondary">Checking sign-in…</p>;
+  return <Suspense fallback={<p role="status" className="p-8 text-text-secondary">Opening Schedular…</p>}>
+    {status === 'signed-out' ? <AuthView key={path} initiallyCreating={path === '/signup'} /> : <WorkspaceRoute />}
+  </Suspense>;
 }
 
 export default function App() {
-  return (
-    <ThemeProvider>
-      <AccountProvider signedOut={<AuthView />}>
-        <CloudWorkspace><SchedulerShell /></CloudWorkspace>
-      </AccountProvider>
-    </ThemeProvider>
-  );
+  return <ThemeProvider><AccountProvider><AppRoutes /></AccountProvider></ThemeProvider>;
 }

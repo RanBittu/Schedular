@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   CalendarRange,
   Check,
@@ -14,7 +14,7 @@ import {
   getShortDayName,
   getWeekDates,
 } from '@/utils/dateUtils';
-import { getSubjectBadgeStyle } from '@/utils/gradeUtils';
+import { subjectKey } from '@/services/subjectCategories';
 import { cn } from '@/utils/cn';
 
 interface WeeklyPlannerModalProps {
@@ -23,27 +23,13 @@ interface WeeklyPlannerModalProps {
 }
 
 export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
-  const { studentStudyDays, toggleTaskStatus, setActiveView, today: todayIso } = useScheduler();
+  const { studentStudyDays, toggleTaskStatus, setActiveView, today: todayIso, subjectOptions, subjectStyle, workspaceLabels } = useScheduler();
 
-  const subjects = useMemo(() => {
-    const base = ['Maths', 'Science', 'Social Science', 'English', 'Hindi'];
-    const set = new Set<string>();
-    studentStudyDays.forEach((d) => {
-      if (d.subject) set.add(d.subject);
-    });
-    base.forEach((s) => set.add(s));
-    return Array.from(set);
-  }, [studentStudyDays]);
-
-  const [selectedSubject, setSelectedSubject] = useState<string>(() => subjects[0] ?? 'Maths');
+  const [selected, setSelectedSubject] = useState(() => subjectOptions[0] ?? '');
+  const selectedSubject = subjectOptions.includes(selected) ? selected : '';
+  const subjects = ['', ...subjectOptions];
+  const selectedLabel = selectedSubject || `All ${workspaceLabels.categories.toLowerCase()}`;
   const [weekOffset, setWeekOffset] = useState(0);
-
-  // Ensure selectedSubject always stays valid when student changes
-  useEffect(() => {
-    if (!subjects.includes(selectedSubject)) {
-      setSelectedSubject(subjects[0] ?? 'Maths');
-    }
-  }, [subjects, selectedSubject]);
 
   const weekDates = useMemo(() => {
     const anchor = addDays(new Date(`${todayIso}T00:00:00`), weekOffset * 7);
@@ -58,7 +44,7 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
       shortDate: formatShortDate(iso),
       isToday: iso === todayIso,
       items: studentStudyDays.filter(
-        (d) => d.date === iso && d.subject === selectedSubject
+        (d) => d.date === iso && (!selectedSubject || subjectKey(d.subject) === subjectKey(selectedSubject))
       ),
     }));
   }, [weekDates, studentStudyDays, selectedSubject, todayIso]);
@@ -71,14 +57,13 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
     return { total: all.length, completed, incomplete, tests };
   }, [weekColumns]);
 
-  const subjStyle = getSubjectBadgeStyle(selectedSubject);
 
   return (
     <Modal
       open={open}
       onClose={onClose}
       title="Weekly Planner"
-      subtitle="Focused single-subject weekly breakdown."
+      subtitle="Review the week by category or see the full schedule."
       maxWidthClass="max-w-7xl"
     >
     <div className="space-y-5">
@@ -113,7 +98,7 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
         </div>
       </div>
 
-      {/* Single-Subject Filter Bar (No "All Subjects" combined view) */}
+      {/* Weekly category filters */}
       <Card className="p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -127,10 +112,10 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
               <p className="text-xs text-[#6B705C] dark:text-text-secondary">
                 Showing{' '}
                 <span className="font-semibold text-[#2B2D26] dark:text-text-primary">
-                  {selectedSubject}
+                  {selectedLabel}
                 </span>{' '}
-                only ({weekSummary.total} {weekSummary.total === 1 ? 'session' : 'sessions'},{' '}
-                {weekSummary.completed} completed, {weekSummary.tests} test days)
+                ({weekSummary.total} {weekSummary.total === 1 ? 'session' : 'sessions'},{' '}
+                {weekSummary.completed} completed, {weekSummary.tests} {workspaceLabels.review.toLowerCase()} entries)
               </p>
             </div>
           </div>
@@ -140,19 +125,20 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
             onClick={() => { setActiveView('planner'); onClose(); }}
             className="rounded-full border border-[#E5DEC9] px-3 py-1 text-xs font-semibold text-[#2B2D26] hover:bg-[#FAEDCD]/70 dark:border-border-subtle dark:text-text-primary dark:hover:bg-bg-elevated transition-colors"
           >
-            Open Daily Planner
+            Open {workspaceLabels.planner}
           </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 border-t border-[#EDE6D0] dark:border-border-subtle pt-3">
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B705C] dark:text-text-secondary mr-1">
-            Select Subject:
+            {workspaceLabels.category}
           </span>
           {subjects.map((subj) => {
             const active = selectedSubject === subj;
             return (
               <button
                 key={subj}
+                aria-pressed={active}
                 type="button"
                 onClick={() => setSelectedSubject(subj)}
                 className={cn(
@@ -162,14 +148,14 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
                     : 'bg-[#F6F1DF] text-[#6B705C] hover:bg-[#E9EDC9] hover:text-[#2B2D26] dark:bg-bg-elevated dark:text-text-secondary dark:hover:bg-border-subtle dark:hover:text-text-primary'
                 )}
               >
-                {subj}
+                {subj || 'All'}
               </button>
             );
           })}
         </div>
       </Card>
 
-      {/* 7-Day Single-Subject Grid */}
+      {/* Seven-day schedule */}
       <div role="region" aria-label="Weekly planner days" tabIndex={0}
         className="grid min-w-0 grid-cols-[repeat(7,minmax(8rem,1fr))] gap-3.5 overflow-x-auto overscroll-x-contain pb-2 focus-visible:outline-accent-primary">
         {weekColumns.map((col) => (
@@ -208,12 +194,14 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
 
               {col.items.length === 0 ? (
                 <div className="flex h-28 items-center justify-center rounded-2xl border border-dashed border-[#E5DEC9] bg-[#FEFAE0]/45 dark:border-border-subtle dark:bg-bg-main/50 px-2 text-center text-[11px] text-[#6B705C] dark:text-text-secondary">
-                  No {selectedSubject} scheduled
+                  {selectedSubject ? `No ${selectedSubject} scheduled` : 'No sessions scheduled'}
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {col.items.map((item) => (
-                    <div
+                  {col.items.map((item) => {
+                    const subjStyle = subjectStyle(item.subject);
+                    return (
+                      <div
                       key={item.id}
                       className={cn(
                         'rounded-2xl border p-2.5 space-y-2 transition-colors',
@@ -239,7 +227,7 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
                             className="h-1.5 w-1.5 rounded-full"
                             style={{ backgroundColor: subjStyle.dot }}
                           />
-                          {item.subject}
+                          {item.subject || 'Uncategorized'}
                         </span>
 
                         <button
@@ -268,7 +256,8 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
                         </span>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

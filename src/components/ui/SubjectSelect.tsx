@@ -1,87 +1,49 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { ListFilter } from 'lucide-react';
-import { STANDARD_SUBJECTS } from '@/utils/gradeUtils';
 import { Input, Select } from '@/components/ui/Primitives';
+import { useScheduler } from '@/store/SchedulerContext';
+import { subjectKey } from '@/services/subjectCategories';
 import { cn } from '@/utils/cn';
 
-interface SubjectSelectProps {
-  value: string;
-  onChange: (subject: string) => void;
-  extraSubjects?: string[];
-  className?: string;
-  compact?: boolean;
-  ariaLabel?: string;
-}
+const customOption = '__scheduler_custom_subject__';
 
-const CUSTOM_SENTINEL = '__CUSTOM__';
-
-export function SubjectSelect({
-  value,
-  onChange,
-  extraSubjects = [],
-  className,
-  compact = false,
-  ariaLabel,
-}: SubjectSelectProps) {
-  const options = useMemo(() => {
-    const set = new Set<string>(STANDARD_SUBJECTS);
-    extraSubjects.forEach((s) => {
-      if (s.trim()) set.add(s.trim());
-    });
-    return [...set];
-  }, [extraSubjects]);
-
-  const isKnownOption = options.includes(value);
-  const [customMode, setCustomMode] = useState(!isKnownOption && value.trim() !== '');
+export function SubjectSelect({ value, onChange, className, compact = false, ariaLabel, extraSubjects = [] }: {
+  value: string; onChange: (subject: string) => void; className?: string; compact?: boolean; ariaLabel?: string; extraSubjects?: string[];
+}) {
+  const { categories, subjectOptions, workspaceLabels } = useScheduler();
+  const options = [...new Set([...subjectOptions, ...extraSubjects.filter((name) =>
+    !categories.some((item) => !item.active && subjectKey(item.name) === subjectKey(name)) || name === value)])];
+  const [customMode, setCustomMode] = useState(Boolean(value && !options.includes(value)));
+  const noun = workspaceLabels.category.toLowerCase();
+  const label = ariaLabel ?? workspaceLabels.category;
 
   if (customMode) {
     return (
       <div className={cn('flex items-center gap-1', className)}>
-        <Input
-          autoFocus
-          aria-label={ariaLabel}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="Type subject (e.g., IT-402)"
-          className={cn(compact && 'py-1.5 px-2 text-xs')}
-        />
-        <button
-          type="button"
+        <Input autoFocus aria-label={label} value={value} maxLength={100}
+          onChange={(event) => onChange(event.target.value)} placeholder={`Type a ${noun}`}
+          className={cn(compact && 'px-2 py-1.5 text-xs')} />
+        <button type="button" aria-label={`Choose from ${noun} list`}
           onClick={() => {
             setCustomMode(false);
-            if (!options.includes(value)) {
-              onChange(options[0]);
-            }
+            if (!subjectOptions.includes(value)) onChange(subjectOptions[0] ?? '');
           }}
-          title="Choose from subject list"
-          className="shrink-0 rounded-xl border border-[#E5DEC9] bg-white p-2 text-[#6B705C] hover:bg-[#FAEDCD] hover:text-[#2B2D26] dark:text-text-secondary dark:bg-bg-elevated dark:hover:bg-bg-card dark:border-border-subtle"
-        >
-          <ListFilter className="h-3.5 w-3.5" />
+          className="grid size-11 shrink-0 place-items-center rounded-xl border border-border-subtle bg-bg-elevated hover:bg-bg-card">
+          <ListFilter size={16} />
         </button>
       </div>
     );
   }
 
   return (
-    <Select
-      aria-label={ariaLabel}
-      value={isKnownOption ? value : CUSTOM_SENTINEL}
-      onChange={(e) => {
-        if (e.target.value === CUSTOM_SENTINEL) {
-          setCustomMode(true);
-          onChange('');
-        } else {
-          onChange(e.target.value);
-        }
-      }}
-      className={cn(compact && 'py-1.5 px-2 text-xs', className)}
-    >
-      {options.map((subj) => (
-        <option key={subj} value={subj}>
-          {subj}
-        </option>
-      ))}
-      <option value={CUSTOM_SENTINEL}>+ Custom Subject...</option>
+    <Select aria-label={label} value={options.includes(value) ? `category:${value}` : ''} onChange={(event) => {
+      const next = event.target.value;
+      if (next === customOption) { setCustomMode(true); onChange(''); }
+      else onChange(next.slice(9));
+    }} className={cn(compact && 'px-2 py-1.5 text-xs', className)}>
+      <option value="">Uncategorized</option>
+      {options.map((name) => <option key={name} value={`category:${name}`}>{name}</option>)}
+      <option value={customOption}>+ Custom {noun}</option>
     </Select>
   );
 }
