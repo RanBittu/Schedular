@@ -92,6 +92,7 @@ export function LandingPage({ signedIn, local }: { signedIn: boolean; local: boo
   const [tab, setTab] = useState(0);
   const main = useRef<HTMLElement>(null);
   const start = signedIn || local ? '/app' : '/signup';
+  const brandLabel = signedIn ? 'Scheduler dashboard' : 'Scheduler home';
   const work = workflows[tab];
 
   useEffect(() => {
@@ -124,7 +125,7 @@ export function LandingPage({ signedIn, local }: { signedIn: boolean; local: boo
   return (
     <div className="lp" id="top">
       <header className="lp-nav">
-        <a className="lp-wordmark" href="/" aria-label="Scheduler home"><SchedulerLogo size={26} /> Scheduler<span>.</span></a>
+        <a className="lp-wordmark" href={signedIn ? '/app' : '/'} aria-label={brandLabel}><SchedulerLogo size={26} /> Scheduler<span>.</span></a>
         <nav aria-label="Main navigation"><a href="#features">Features</a><a href="#use-cases">Use Cases</a><a href="#how-it-works">How It Works</a></nav>
         <div className="lp-nav-actions">
           <button type="button" className="lp-theme" onClick={toggleTheme} aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}>{isDark ? <Sun size={19} /> : <Moon size={19} />}</button>
@@ -183,7 +184,7 @@ export function LandingPage({ signedIn, local }: { signedIn: boolean; local: boo
 
       <footer className="lp-footer">
         <div className="lp-wrap"><h2>Make tomorrow <em>easier.</em></h2><a className="lp-button" href={start}>{signedIn || local ? 'Launch App' : 'Get Started'} <ArrowUpRight size={18} /></a>
-          <div className="lp-footer-bottom"><a className="lp-wordmark" href="#top"><SchedulerLogo size={26} /> Scheduler<span>.</span></a><a href="#top">Back to top ↑</a></div>
+          <div className="lp-footer-bottom"><a className="lp-wordmark" href={signedIn ? '/app' : '#top'} aria-label={brandLabel}><SchedulerLogo size={26} /> Scheduler<span>.</span></a><a href="#top">Back to top ↑</a></div>
         </div>
       </footer>
     </div>

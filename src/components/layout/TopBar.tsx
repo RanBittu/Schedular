@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState, useEffect } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   Check,
   ChevronDown,
   Menu,
@@ -22,6 +23,7 @@ import { StudentProfileModal } from '@/components/profile/StudentProfileModal';
 import { Button, Input, Modal } from '@/components/ui/Primitives';
 import { formatShortDate } from '@/utils/dateUtils';
 import { cn } from '@/utils/cn';
+import { userGuideLabel } from './workspacePages';
 
 interface TopBarProps {
   mobileSidebarOpen: boolean;
@@ -41,6 +43,7 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
     switchStudent,
     addStudent,
     removeStudent,
+    activeView,
     setActiveView,
     setThemePreference,
     plannerModes, workspaceLabels, useCase, pdfEnabled,
@@ -222,6 +225,20 @@ export function TopBar({ mobileSidebarOpen, onOpenMobileSidebar, onOpenPdfImport
 
         {/* Theme and student controls */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => setActiveView('guide')}
+            aria-label={userGuideLabel}
+            aria-current={activeView === 'guide' ? 'page' : undefined}
+            title={userGuideLabel}
+            className={cn(
+              'inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-border-subtle bg-bg-card text-sm font-semibold text-text-primary transition-colors hover:bg-bg-elevated xl:px-3.5',
+              activeView === 'guide' && 'border-accent-primary bg-bg-elevated'
+            )}
+          >
+            <BookOpen size={17} aria-hidden="true" />
+            <span className="hidden xl:inline">{userGuideLabel}</span>
+          </button>
           <button
             type="button"
             onClick={() => {

@@ -17,7 +17,7 @@ import {
   SubjectCategory,
   UseCase,
 } from '@/types/scheduler';
-import { canImportPdf, defaultPlannerModes, getUseCase, workspaceModes } from '@/services/workspaceModes';
+import { canImportPdf, defaultPlannerModes, getUseCase, isWorkspaceViewAvailable, workspaceModes } from '@/services/workspaceModes';
 import { getSubjectCatalog, getWorkspaceCategories, restoreSubjectDefaults, subjectKey, updateSubjectCatalog, type SubjectAction } from '@/services/subjectCategories';
 import { maxFocusSeconds } from '@/services/focusTime';
 import { getSubjectBadgeStyle } from '@/utils/gradeUtils';
@@ -249,11 +249,9 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   const plannerModes = activeStudent.plannerModes?.length
     ? activeStudent.plannerModes
     : DEFAULT_PLANNER_MODES;
-  const activeView =
-    (requestedView === 'tests' && useCase === 'personal' && !pdfEnabled) ||
-    ((requestedView === 'planner' || requestedView === 'todos') && !plannerModes.includes(requestedView))
-      ? 'dashboard'
-      : requestedView;
+  const activeView = isWorkspaceViewAvailable(requestedView, useCase, plannerModes, pdfEnabled)
+    ? requestedView
+    : 'dashboard';
 
   const setPlannerModes = (modes: PlannerMode[]) => {
     if (!modes.length) return;

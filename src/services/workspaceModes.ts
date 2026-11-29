@@ -1,4 +1,4 @@
-import type { PlannerMode, StudentProfile, UseCase } from '@/types/scheduler';
+import type { ActiveView, PlannerMode, StudentProfile, UseCase } from '@/types/scheduler';
 
 export const workspaceModes = {
   study: {
@@ -41,4 +41,10 @@ export function defaultPlannerModes(useCase: UseCase): PlannerMode[] {
 
 export function canImportPdf(profile: Pick<StudentProfile, 'useCase' | 'academicPdf'>) {
   return getUseCase(profile.useCase) === 'study' || profile.academicPdf === true;
+}
+
+export function isWorkspaceViewAvailable(view: ActiveView, useCase: UseCase, modes: PlannerMode[], pdfEnabled: boolean) {
+  if (view === 'planner' || view === 'todos') return modes.includes(view);
+  if (view === 'tests') return useCase !== 'personal' || pdfEnabled;
+  return true;
 }

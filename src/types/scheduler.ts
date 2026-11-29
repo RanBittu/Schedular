@@ -9,7 +9,8 @@ export type ActiveView =
   | 'focus'
   | 'attendance'
   | 'tests'
-  | 'settings';
+  | 'settings'
+  | 'guide';
 
 export type SubjectName =
   | 'Maths'

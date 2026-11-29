@@ -19,6 +19,10 @@ const PdfImportModal = lazy(async () => ({
   default: (await import('@/components/planner/PdfImportModal')).PdfImportModal,
 }));
 
+const UserGuideView = lazy(async () => ({
+  default: (await import('@/components/layout/UserGuideView')).UserGuideView,
+}));
+
 export function SchedulerShell() {
   const { activeStudent, activeView, setActiveView, plannerModes, pdfEnabled, workspaceLabels, useCase } = useScheduler();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -93,6 +97,11 @@ export function SchedulerShell() {
             {activeView === 'attendance' && <AttendanceView />}
             {activeView === 'tests' && (useCase === 'work' || useCase === 'custom' ? <ReviewTrackerView /> : <TestTrackerView />)}
             {activeView === 'settings' && <SettingsView onOpenPdfImport={() => setPdfModalOpen(true)} />}
+            {activeView === 'guide' && (
+              <Suspense fallback={<p role="status" className="text-sm text-text-secondary">Opening User Guide…</p>}>
+                <UserGuideView />
+              </Suspense>
+            )}
           </main>
         </div>
       </div>

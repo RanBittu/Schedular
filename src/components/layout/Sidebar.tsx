@@ -1,14 +1,7 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
-  CalendarDays,
-  ClipboardCheck,
-  LayoutDashboard,
-  ListTodo,
-  Settings,
   Sparkles,
   Upload,
-  UserCheck,
-  Timer,
   PanelLeftClose,
   PanelLeftOpen,
   X,
@@ -18,6 +11,7 @@ import { useScheduler } from '@/store/SchedulerContext';
 import { SignOutButton } from '@/components/auth/SignOutButton';
 import { SchedulerLogo } from '@/components/ui/SchedulerLogo';
 import { useAccount } from '@/store/AccountContext';
+import { getWorkspacePages } from './workspacePages';
 import { cn } from '@/utils/cn';
 
 interface SidebarProps {
@@ -70,32 +64,7 @@ export function Sidebar({ mobileOpen, onCloseMobile, onOpenPdfImport }: SidebarP
   const catchUpCount = studentStudyDays.filter(
     (d) => d.status === 'incomplete' && !d.catchUpCompleted
   ).length;
-  const menuItems: Array<{
-    id: ActiveView;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    badge?: number;
-  }> = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    {
-      id: 'planner',
-      label: workspaceLabels.planner,
-      icon: CalendarDays,
-      badge: catchUpCount > 0 ? catchUpCount : undefined,
-    },
-    { id: 'todos', label: workspaceLabels.todos, icon: ListTodo },
-    { id: 'focus', label: workspaceLabels.timer, icon: Timer },
-    {
-      id: 'attendance',
-      label: workspaceLabels.attendance,
-      icon: UserCheck,
-    },
-    {
-      id: 'tests',
-      label: workspaceLabels.tracker,
-      icon: ClipboardCheck,
-    },
-  ];
+  const pages = getWorkspacePages(useCase, plannerModes, pdfEnabled);
 
   const handleSelect = (view: ActiveView) => {
     setActiveView(view);
@@ -107,7 +76,16 @@ export function Sidebar({ mobileOpen, onCloseMobile, onOpenPdfImport }: SidebarP
       <div>
         {/* Brand Header */}
         <div className={cn('flex items-center mb-6', compact ? 'flex-col gap-2' : 'justify-between px-2')}>
-          <a href="/" aria-label="Scheduler home" className="flex items-center gap-2.5">
+          <a
+            href={account ? '/app' : '/'}
+            aria-label={account ? 'Scheduler dashboard' : 'Scheduler home'}
+            className="flex items-center gap-2.5"
+            onClick={(event) => {
+              if (!account || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+              event.preventDefault();
+              handleSelect('dashboard');
+            }}
+          >
             <SchedulerLogo size={40} />
             {!compact && <div>
               <span className="text-lg font-extrabold tracking-tight text-[#2B2D26] dark:text-text-primary">
@@ -137,87 +115,61 @@ export function Sidebar({ mobileOpen, onCloseMobile, onOpenPdfImport }: SidebarP
           </button>}
         </div>
 
-        {/* Menu Group */}
-        <nav aria-label="Workspace" className="space-y-1.5">
-          {!compact && <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-[#6B705C]/80 dark:text-text-secondary mb-2">
-            Menu
-          </p>}
-          {menuItems.filter(({ id }) => (id !== 'tests' || useCase !== 'personal' || pdfEnabled) && ((id !== 'planner' && id !== 'todos') || plannerModes.includes(id))).map((item) => {
-            const Icon = item.icon;
-            const isActive = activeView === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleSelect(item.id)}
-                title={compact ? item.label : undefined}
-                aria-label={item.label}
-                aria-current={isActive ? 'page' : undefined}
-                className={cn(
-                  'group relative flex min-h-11 w-full items-center rounded-2xl py-2.5 text-sm font-semibold transition-all',
-                  compact ? 'justify-center px-2' : 'justify-between px-3.5',
-                  isActive
-                    ? 'bg-white text-[#2B2D26] shadow-soft dark:bg-bg-elevated dark:text-text-primary'
-                    : 'text-[#6B705C] hover:bg-[#E9EDC9]/70 hover:text-[#2B2D26] dark:text-text-secondary dark:hover:bg-bg-elevated/65 dark:hover:text-text-primary'
-                )}
-              >
-                {isActive && (
-                  <span className="absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full bg-[#D4A373] dark:bg-accent-primary" />
-                )}
-                <span className={cn('flex items-center', compact ? '' : 'gap-3')}>
-                  <Icon
+        <nav aria-label="Workspace" className="space-y-6">
+          {[
+            { title: 'Menu', items: pages.filter(({ id }) => id !== 'settings' && id !== 'guide') },
+            { title: 'General', items: pages.filter(({ id }) => id === 'settings') },
+          ].map(({ title, items }) => (
+            <div key={title} className="space-y-1.5">
+              {!compact && <p className="mb-2 px-3 text-[11px] font-bold uppercase tracking-wider text-[#6B705C]/80 dark:text-text-secondary">
+                {title}
+              </p>}
+              {items.map(({ id, icon: Icon, label }) => {
+                const isActive = activeView === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handleSelect(id)}
+                    title={compact ? label : undefined}
+                    aria-label={label}
+                    aria-current={isActive ? 'page' : undefined}
                     className={cn(
-                      'h-[18px] w-[18px] transition-colors',
+                      'group relative flex min-h-11 w-full items-center rounded-2xl py-2.5 text-sm font-semibold transition-all',
+                      compact ? 'justify-center px-2' : 'justify-between px-3.5',
                       isActive
-                        ? 'text-[#3A422E] dark:text-accent-primary'
-                        : 'text-[#6B705C] group-hover:text-[#2B2D26] dark:text-text-secondary dark:group-hover:text-text-primary'
-                    )}
-                  />
-                  {!compact && item.label}
-                </span>
-                {!compact && item.badge !== undefined && (
-                  <span
-                    className={cn(
-                      'rounded-full px-2 py-0.5 text-[11px] font-bold',
-                      isActive
-                        ? 'bg-[#D4A373]/25 text-[#2B2D26] dark:bg-[var(--accent-primary-tint)] dark:text-accent-primary'
-                        : 'bg-[#3A422E] text-[#FEFAE0] dark:bg-accent-primary dark:text-bg-main'
+                        ? 'bg-white text-[#2B2D26] shadow-soft dark:bg-bg-elevated dark:text-text-primary'
+                        : 'text-[#6B705C] hover:bg-[#E9EDC9]/70 hover:text-[#2B2D26] dark:text-text-secondary dark:hover:bg-bg-elevated/65 dark:hover:text-text-primary'
                     )}
                   >
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+                    {isActive && (
+                      <span className="absolute bottom-2.5 left-0 top-2.5 w-1 rounded-r-full bg-[#D4A373] dark:bg-accent-primary" />
+                    )}
+                    <span className={cn('flex items-center', !compact && 'gap-3')}>
+                      <Icon className={cn(
+                        'h-[18px] w-[18px] shrink-0 transition-colors',
+                        isActive
+                          ? 'text-[#3A422E] dark:text-accent-primary'
+                          : 'text-[#6B705C] group-hover:text-[#2B2D26] dark:text-text-secondary dark:group-hover:text-text-primary'
+                      )} />
+                      {!compact && label}
+                    </span>
+                    {!compact && id === 'planner' && catchUpCount > 0 && (
+                      <span className={cn(
+                        'rounded-full px-2 py-0.5 text-[11px] font-bold',
+                        isActive
+                          ? 'bg-[#D4A373]/25 text-[#2B2D26] dark:bg-[var(--accent-primary-tint)] dark:text-accent-primary'
+                          : 'bg-[#3A422E] text-[#FEFAE0] dark:bg-accent-primary dark:text-bg-main'
+                      )}>
+                        {catchUpCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
-
-        {/* General Group */}
-        <div className="mt-6 space-y-1.5">
-          {!compact && <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-[#6B705C]/80 dark:text-text-secondary mb-2">
-            General
-          </p>}
-          <button
-            type="button"
-            onClick={() => handleSelect('settings')}
-            title={compact ? 'Settings' : undefined}
-            aria-label="Settings"
-            aria-current={activeView === 'settings' ? 'page' : undefined}
-            className={cn(
-              'group relative flex min-h-11 w-full items-center rounded-2xl py-2.5 text-sm font-semibold transition-all',
-              compact ? 'justify-center px-2' : 'gap-3 px-3.5',
-              activeView === 'settings'
-                ? 'bg-white text-[#2B2D26] shadow-soft dark:bg-bg-elevated dark:text-text-primary'
-                : 'text-[#6B705C] hover:bg-[#E9EDC9]/70 hover:text-[#2B2D26] dark:text-text-secondary dark:hover:bg-bg-elevated/65 dark:hover:text-text-primary'
-            )}
-          >
-            {activeView === 'settings' && (
-              <span className="absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full bg-[#D4A373] dark:bg-accent-primary" />
-            )}
-            <Settings className="h-[18px] w-[18px]" />
-            {!compact && 'Settings'}
-          </button>
-        </div>
       </div>
 
       <footer className="space-y-3">
