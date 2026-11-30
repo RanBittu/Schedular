@@ -195,8 +195,13 @@ export function LandingPage({ signedIn, local }: { signedIn: boolean; local: boo
                 <SchedulerLogo size={26} /> Scheduler<span>.</span>
               </a>
               <p className="lp-footer-credit">
-                <Heart size={14} fill="currentColor" aria-hidden="true" />
-                <span><strong>Created with Love</strong> by Ritwik Ranjeet in India</span>
+                <span className="lp-footer-credit-mark" aria-hidden="true">
+                  <Heart size={14} />
+                </span>
+                <span>
+                  <span className="lp-footer-credit-phrase">Created with Love</span>{' '}
+                  <span className="lp-footer-credit-byline">by Ritwik Ranjeet in India</span>
+                </span>
               </p>
             </div>
             <FooterLinks />

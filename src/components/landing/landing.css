@@ -144,18 +144,25 @@
   margin-top: 36px;
   padding-top: 20px;
 }
-.lp-footer-brand { display: grid; justify-items: start; gap: 7px; }
+.lp-footer-brand { display: grid; justify-items: start; gap: 12px; }
 .lp-footer-credit {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   margin: 0;
-  color: #e9edc9;
-  font-size: .875rem;
-  line-height: 1.55;
 }
-.lp-footer-credit strong { color: #faedcd; font-weight: 800; }
-.lp-footer-credit svg { flex-shrink: 0; align-self: flex-start; margin-top: 4px; color: #d4a373; }
+.lp-footer-credit-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  height: 32px;
+  border: 1px solid #d4a37355;
+  border-radius: 50%;
+  background: #d4a37312;
+  color: #d4a373;
+}
+.lp-footer-credit-phrase { display: block; color: #faedcd; font: italic 1rem/1.2 Georgia, serif; }
+.lp-footer-credit-byline { display: block; margin-top: 3px; color: #e9edc9; font-size: .72rem; line-height: 1.4; }
 .lp-footer-links { display: flex; flex-wrap: wrap; gap: 0 clamp(14px, 2vw, 28px); font-size: .8rem; }
 .lp-footer-links a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; text-underline-offset: 4px; }
 .lp-footer-links svg { flex-shrink: 0; color: #ccd5ae; }
