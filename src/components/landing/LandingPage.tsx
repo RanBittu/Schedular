@@ -186,10 +186,19 @@ export function LandingPage({ signedIn, local }: { signedIn: boolean; local: boo
       </main>
 
       <footer className="lp-footer">
-        <div className="lp-wrap"><h2>Make tomorrow <em>easier.</em></h2><a className="lp-button" href={start}>{signedIn || local ? 'Launch App' : 'Get Started'} <ArrowUpRight size={18} /></a>
-          <div className="lp-footer-bottom"><a className="lp-wordmark" href={signedIn ? '/app' : '#top'} aria-label={brandLabel}><SchedulerLogo size={26} /> Scheduler<span>.</span></a><FooterLinks /><div className="flex flex-wrap gap-4"><a href="/owner">Owner sign-in</a><a href="#top">Back to top ↑</a></div></div>
+        <div className="lp-wrap">
+          <h2>Make tomorrow <em>easier.</em></h2>
+          <a className="lp-button" href={start}>{signedIn || local ? 'Launch App' : 'Get Started'} <ArrowUpRight size={18} /></a>
+          <div className="lp-footer-bottom">
+            <div className="lp-footer-brand">
+              <a className="lp-wordmark" href={signedIn ? '/app' : '#top'} aria-label={brandLabel}>
+                <SchedulerLogo size={26} /> Scheduler<span>.</span>
+              </a>
+              <p className="lp-footer-credit">Created with Love by Ritwik Ranjeet in India</p>
+            </div>
+            <FooterLinks />
+          </div>
         </div>
-        <p className="lp-footer-credit">Created with Love by Ritwik Ranjeet in India</p>
       </footer>
     </div>
   );
