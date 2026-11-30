@@ -1,9 +1,10 @@
 import { FilterDropdown } from '@/components/ui/FilterDropdown';
-import { DateOrderButton } from '@/components/ui/DateOrderButton';
 import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
 import { QuickActions } from '@/components/ui/QuickActions';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   CalendarCheck2,
   Check,
   CheckCircle2,
@@ -118,6 +119,20 @@ export function AttendanceView() {
     setQuickNote('');
   };
 
+  const SortDirectionIcon = newestFirst ? ArrowDown : ArrowUp;
+  const dateSortButton = (
+    <button
+      type="button"
+      onClick={() => setNewestFirst((current) => !current)}
+      title={newestFirst ? 'Sort oldest first' : 'Sort newest first'}
+      className="flex w-full items-center gap-1.5 px-4 py-3.5 text-left uppercase tracking-wider hover:text-[#2B2D26] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 dark:hover:text-text-primary"
+    >
+      Date & Day
+      <SortDirectionIcon size={14} aria-hidden="true" />
+      <span className="sr-only">{newestFirst ? ' (newest first)' : ' (oldest first)'}</span>
+    </button>
+  );
+
   return (
     <div className="touch-controls space-y-5">
       {/* Page Header */}
@@ -230,7 +245,6 @@ export function AttendanceView() {
             />
           </div>
 
-          <DateOrderButton newestFirst={newestFirst} onToggle={() => setNewestFirst(!newestFirst)} />
           <FilterDropdown className="w-full md:hidden" label="Status" value={statusFilter}
             onChange={setStatusFilter} options={statusOptions} />
           <div className="hidden flex-wrap md:flex items-center gap-1.5">
@@ -256,11 +270,17 @@ export function AttendanceView() {
 
       {/* Attendance Table */}
       <Card className="overflow-hidden">
+        <div className="border-b border-[#EDE6D0] bg-[#FAEDCD]/65 text-xs font-bold text-[#6B705C] dark:border-border-subtle dark:bg-bg-elevated dark:text-text-secondary sm:hidden">
+          {dateSortButton}
+        </div>
         <div className="min-w-0 overflow-x-auto">
           <table role="table" className="tracker-table w-full text-left text-sm">
             <thead role="rowgroup" className="bg-[#FAEDCD]/65 text-xs font-bold uppercase tracking-wider text-[#6B705C] border-b border-[#EDE6D0] dark:bg-bg-elevated dark:text-text-secondary dark:border-border-subtle">
               <tr role="row">
-                <th scope="col" role="columnheader" className="px-4 py-3.5">Date & Day</th>
+                <th scope="col" role="columnheader" aria-sort={newestFirst ? 'descending' : 'ascending'} className="p-0">
+                  <span className="sr-only sm:hidden">Date & Day</span>
+                  <div className="hidden sm:block">{dateSortButton}</div>
+                </th>
                 <th scope="col" role="columnheader" className="px-4 py-3.5">Planned Schedule</th>
                 <th scope="col" role="columnheader" className="px-4 py-3.5">{useCase === 'study' ? 'Mark Attendance' : 'Mark Check-in'}</th>
                 <th scope="col" role="columnheader" className="px-4 py-3.5">Status</th>
