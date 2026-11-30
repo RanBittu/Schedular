@@ -1,6 +1,9 @@
+import { useAutoSave } from '@/hooks/useAutoSave';
+import { plainText } from '@/utils/plainText';
+import { ClassSelect } from './ClassSelect';
 import { PlannerModePicker } from '@/components/planner/PlannerModePicker';
-import type { PlannerMode } from '@/types/scheduler';
-import React, { useEffect, useState } from 'react';
+import type { ArchivedPlannerSummary, PlannerMode } from '@/types/scheduler';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -9,7 +12,7 @@ import {
   RotateCcw,
   History,
   Trash2,
-  Save,
+  Pencil,
   Upload,
   User,
 } from 'lucide-react';
@@ -34,7 +37,12 @@ const AVATAR_SWATCHES = [
   '#C5D1A5',
 ];
 
-export function StudentProfileModal({
+export function StudentProfileModal(props: StudentProfileModalProps) {
+  const { activeStudent } = useScheduler();
+  return props.open ? <ProfileEditor key={activeStudent.id} {...props} /> : null;
+}
+
+function ProfileEditor({
   open,
   onClose,
   onOpenPdfImport,
@@ -49,7 +57,7 @@ export function StudentProfileModal({
     resetCurrentPlanner,
     createNewPlanner,
     reactivatePlanner,
-    deleteArchivedPlanner,
+    deleteArchivedPlanner, updateArchive,
   } = useScheduler();
 
   const [tab, setTab] = useState<'profile' | 'planner'>('profile');
@@ -78,58 +86,32 @@ export function StudentProfileModal({
   const [profileModes, setProfileModes] = useState<PlannerMode[]>(plannerModes);
   const [resetModes, setResetModes] = useState<PlannerMode[]>(plannerModes);
   const [newPlannerModes, setNewPlannerModes] = useState<PlannerMode[]>(['planner']);
-  const [targetExam, setTargetExam] = useState('');
+  const [targetExam, setTargetExam] = useState(activeStudent.targetExam ?? '');
+  const [editingArchive, setEditingArchive] = useState<ArchivedPlannerSummary>();
+  const { queue, flush } = useAutoSave();
   const [newPlannerTitle, setNewPlannerTitle] = useState('');
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>(() => subjectOptions.slice(0, 5));
   const [customSubject, setCustomSubject] = useState('');
   const [seedStarter, setSeedStarter] = useState(true);
 
   useEffect(() => {
-    if (!open) return;
-    setName(activeStudent.name);
-    setGrade(activeStudent.grade);
-    setBatch(activeStudent.batch ?? '');
-    setTargetExam(activeStudent.targetExam ?? '');
-    setSchool(activeStudent.school ?? '');
-    setEmail(activeStudent.email);
-    setInitials(activeStudent.initials);
-    setAvatarBg(activeStudent.avatarBg);
-    setTargetAttendance(String(activeStudent.targetAttendance));
-    setProfileModes(activeStudent.plannerModes?.length ? activeStudent.plannerModes : ['planner']);
-    setPlannerName(activeStudent.plannerName ?? (useCase === 'study' ? 'Academic Study Planner' : 'My Planner'));
-    setSavedBanner(null);
-    setConfirmResetOpen(false);
-    setNewPlannerOpen(false);
-  }, [open, activeStudent, useCase]);
+    if (open) {
+      setTab('profile');
+      setSavedBanner(null);
+      setConfirmResetOpen(false);
+      setNewPlannerOpen(false);
+      setEditingArchive(undefined);
+    }
+  }, [open, activeStudent.id]);
 
-  const handleSaveProfile = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !profileModes.length) return;
-    const cleanInitials =
-      initials.trim().toUpperCase().slice(0, 3) ||
-      name
-        .trim()
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((w) => w[0]?.toUpperCase() ?? '')
-        .join('') ||
-      'ST';
-
-    updateStudentProfile(activeStudent.id, {
-      name: name.trim(),
-      plannerModes: profileModes,
-      grade: grade.trim() || (useCase === 'study' ? 'Class 10' : ''),
-      batch: batch.trim(),
-      targetExam: targetExam.trim(),
-      school: school.trim(),
-      email: email.trim(),
-      initials: cleanInitials,
-      avatarBg,
-      targetAttendance: Math.min(100, Math.max(1, Number(targetAttendance) || 85)),
-      plannerName: plannerName.trim() || (useCase === 'study' ? 'Academic Study Planner' : 'My Planner'),
-    });
-    setSavedBanner('Profile updated and saved.');
-    window.setTimeout(() => setSavedBanner(null), 3500);
+  const saveText = (field: 'name' | 'batch' | 'school' | 'targetExam' | 'email' | 'initials' | 'plannerName',
+    setter: (value: string) => void, value: string, valid = true) => {
+    setter(value);
+    const clean = plainText(value);
+    const required = field === 'name' || field === 'plannerName';
+    queue(field, valid && (clean || !required) ? () => {
+      updateStudentProfile(activeStudent.id, { [field]: clean });
+    } : undefined);
   };
 
   const handleConfirmReset = () => {
@@ -224,7 +206,7 @@ export function StudentProfileModal({
         )}
 
         {tab === 'profile' ? (
-          <form onSubmit={handleSaveProfile} className="space-y-4">
+          <form onSubmit={(event) => event.preventDefault()} className="space-y-4">
             {/* Avatar Preview + Color Picker */}
             <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-[#EDE6D0] bg-white dark:border-border-subtle dark:bg-bg-elevated p-4">
               <ProfileAvatar avatar={activeStudent.avatar} initials={initials || 'ST'} background={avatarBg} className="size-14 text-xl sm:size-16" />
@@ -240,7 +222,7 @@ export function StudentProfileModal({
                     <button
                       key={swatch}
                       type="button"
-                      onClick={() => setAvatarBg(swatch)}
+                      onClick={() => { setAvatarBg(swatch); updateStudentProfile(activeStudent.id, { avatarBg: swatch }); }}
                       aria-label={`Select avatar color ${swatch}`}
                       className={cn(
                         'h-5 w-5 rounded-full border-2',
@@ -263,30 +245,23 @@ export function StudentProfileModal({
                 <Input
                   required
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  maxLength={100} onBlur={() => flush('name')} onChange={(e) => saveText('name', setName, e.target.value)}
                   placeholder="Enter your name"
                 />
               </div>
 
+              <ClassSelect value={grade} onChange={(value) => {
+                setGrade(value);
+                updateStudentProfile(activeStudent.id, { grade: value });
+              }} />
               {useCase === 'study' && <>
-                <div>
-                  <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1">
-                    Class / Grade
-                  </label>
-                  <Input
-                    value={grade}
-                    onChange={(e) => setGrade(e.target.value)}
-                    placeholder="e.g., Class 10 • CBSE"
-                  />
-                </div>
-
                 <div>
                   <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1">
                     Batch
                   </label>
                   <Input
                     value={batch}
-                    onChange={(e) => setBatch(e.target.value)}
+                    maxLength={100} onBlur={() => flush('batch')} onChange={(e) => saveText('batch', setBatch, e.target.value)}
                     placeholder="e.g., Board Prep 2027"
                   />
                 </div>
@@ -297,13 +272,13 @@ export function StudentProfileModal({
                   </label>
                   <Input
                     value={school}
-                    onChange={(e) => setSchool(e.target.value)}
+                    maxLength={100} onBlur={() => flush('school')} onChange={(e) => saveText('school', setSchool, e.target.value)}
                     placeholder="e.g., Delhi Public School"
                   />
                 </div>
                 <label className="block text-xs font-semibold">
                   Target exam
-                  <Input className="mt-1" value={targetExam} onChange={(e) => setTargetExam(e.target.value)} />
+                  <Input className="mt-1" value={targetExam} maxLength={100} onBlur={() => flush('targetExam')} onChange={(e) => saveText('targetExam', setTargetExam, e.target.value)} />
                 </label>
               </>}
 
@@ -314,7 +289,7 @@ export function StudentProfileModal({
                 <Input
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  maxLength={254} onBlur={() => flush('email')} onChange={(e) => saveText('email', setEmail, e.target.value, e.currentTarget.validity.valid)}
                   placeholder="student@scheduler.edu"
                 />
               </div>
@@ -327,7 +302,7 @@ export function StudentProfileModal({
                   <Input
                     maxLength={3}
                     value={initials}
-                    onChange={(e) => setInitials(e.target.value.toUpperCase())}
+                    onBlur={() => flush('initials')} onChange={(e) => saveText('initials', setInitials, e.target.value.toUpperCase())}
                     placeholder="AS"
                   />
                 </div>
@@ -340,7 +315,13 @@ export function StudentProfileModal({
                     min={1}
                     max={100}
                     value={targetAttendance}
-                    onChange={(e) => setTargetAttendance(e.target.value)}
+                    onBlur={() => flush('attendance')} onChange={(event) => {
+                      const { value, valueAsNumber, validity } = event.currentTarget;
+                      setTargetAttendance(value);
+                      queue('attendance', value && validity.valid ? () => {
+                        updateStudentProfile(activeStudent.id, { targetAttendance: valueAsNumber });
+                      } : undefined);
+                    }}
                   />
                 </div>}
               </div>
@@ -352,19 +333,16 @@ export function StudentProfileModal({
               </label>
               <Input
                 value={plannerName}
-                onChange={(e) => setPlannerName(e.target.value)}
+                maxLength={100} onBlur={() => flush('plannerName')} onChange={(e) => saveText('plannerName', setPlannerName, e.target.value)}
                 placeholder="e.g., Term 1 • Mid-Term Sprint"
               />
             </div>
 
-            <PlannerModePicker useCase={useCase} value={profileModes} onChange={setProfileModes} />
-            <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <PlannerModePicker useCase={useCase} value={profileModes} onChange={(modes) => { if (modes.length) { setProfileModes(modes); setPlannerModes(modes); } }} />
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <p className="text-xs text-text-secondary">Valid changes save automatically.</p>
               <Button type="button" variant="outline" onClick={onClose}>
                 Close
-              </Button>
-              <Button type="submit" disabled={!profileModes.length}>
-                <Save className="h-4 w-4" />
-                Save Profile
               </Button>
             </div>
           </form>
@@ -583,7 +561,7 @@ export function StudentProfileModal({
                   {activeStudent.archivedPlanners.map((arch) => (
                     <div
                       key={arch.id}
-                      className="flex items-center justify-between text-xs rounded-xl bg-white/80 dark:bg-bg-card px-3 py-2 border border-[#EDE6D0] dark:border-border-subtle"
+                      className="flex flex-wrap items-center justify-between gap-2 text-xs rounded-xl bg-white/80 dark:bg-bg-card px-3 py-2 border border-[#EDE6D0] dark:border-border-subtle"
                     >
                       <div>
                         <span className="font-semibold text-[#2B2D26] dark:text-text-primary">
@@ -594,7 +572,10 @@ export function StudentProfileModal({
                           {arch.archivedAt}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button type="button" variant="ghost" size="sm" onClick={() => setEditingArchive(arch)}>
+                          <Pencil size={16} /> Edit
+                        </Button>
                         <Button
                           type="button"
                           size="sm"
@@ -630,6 +611,20 @@ export function StudentProfileModal({
                     </div>
                   ))}
                 </div>
+                {editingArchive && <form key={editingArchive.id} className="space-y-3 pt-2" onSubmit={(event) => {
+                  event.preventDefault();
+                  if (updateArchive(editingArchive.id, editingArchive.name, editingArchive.modes ?? plannerModes)) setEditingArchive(undefined);
+                }}>
+                  <label className="block text-sm font-semibold">Archived planner name
+                    <Input required maxLength={100} value={editingArchive.name} onChange={(event) => setEditingArchive({ ...editingArchive, name: event.target.value })} />
+                  </label>
+                  <PlannerModePicker useCase={useCase} value={editingArchive.modes ?? plannerModes}
+                    onChange={(modes) => setEditingArchive({ ...editingArchive, modes })} />
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" variant="outline" onClick={() => setEditingArchive(undefined)}>Cancel</Button>
+                    <Button type="submit" disabled={!plainText(editingArchive.name) || editingArchive.modes?.length === 0}>Update archive</Button>
+                  </div>
+                </form>}
               </div>
             )}
           </div>

@@ -21,6 +21,7 @@ type SubjectCatalogs = NonNullable<SchedulerDatabase['userSubjects']>;
 export type Patch = Partial<Record<Table, Record<string, Row | null>>> & {
   profile?: Row;
   subjectBase?: SubjectCatalogs;
+  settingsBase?: Row;
 };
 
 function emptyTables(): Tables {
@@ -41,6 +42,7 @@ function publicSettings(settings: AppSettings) {
     ...(settings.pomodoroSeconds === undefined ? {} : { pomodoroSeconds: settings.pomodoroSeconds }),
     ...(settings.focusRingtoneSeconds === undefined ? {} : { focusRingtoneSeconds: settings.focusRingtoneSeconds }),
     deepWorkMinutes: settings.deepWorkMinutes,
+    ...(settings.todoRollover === undefined ? {} : { todoRollover: settings.todoRollover }),
   };
 }
 
@@ -163,6 +165,10 @@ export function diffWorkspace(before: Workspace, after: Workspace): Patch {
   const patch: Patch = {};
   const profile = Object.fromEntries(Object.entries(after.profile).filter(([key, value]) => !same(before.profile[key], value)));
   if (Object.keys(profile).length) patch.profile = profile;
+  if (profile.settings && typeof profile.settings === 'object' && before.profile.settings && typeof before.profile.settings === 'object') {
+    const previous = before.profile.settings as Row;
+    patch.settingsBase = Object.fromEntries(Object.keys(profile.settings).map((key) => [key, previous[key]]));
+  }
   if (profile.user_subjects !== undefined) {
     const prior = before.profile.user_subjects as SubjectCatalogs | undefined;
     const next = profile.user_subjects as SubjectCatalogs;
@@ -217,6 +223,11 @@ function mergeCatalog(before: SubjectCategory[], local: SubjectCategory[], remot
 
 export function applyPatch(workspace: Workspace, patch: Patch, baseline?: Workspace): Workspace {
   const result = { ...workspace, profile: { ...workspace.profile, ...patch.profile } };
+  if (patch.settingsBase && patch.profile?.settings && typeof patch.profile.settings === 'object') {
+    const changed = Object.entries(patch.profile.settings).filter(([key, value]) => !same(patch.settingsBase?.[key], value));
+    result.profile.settings = { ...workspace.profile.settings as Row | undefined, ...Object.fromEntries(changed) };
+  }
+
   for (const table of tableNames) {
     const changes = patch[table];
     if (!changes) continue;
@@ -309,7 +320,7 @@ export async function readWorkspace(client: SupabaseClient, signal?: AbortSignal
 }
 
 export async function writeWorkspace(client: SupabaseClient, revision: number, patch: Patch): Promise<{ conflict: boolean; workspace: Workspace }> {
-  const { subjectBase: _subjectBase, ...changes } = patch;
+  const { subjectBase: _subjectBase, settingsBase: _settingsBase, ...changes } = patch;
   const { data, error } = await client.rpc('scheduler_apply', { p_revision: revision, p_patch: changes });
   if (error) throw error;
   return data;

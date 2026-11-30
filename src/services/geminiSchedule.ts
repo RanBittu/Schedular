@@ -1,6 +1,8 @@
+import { isIsoCalendarDate } from '@/utils/dateUtils';
+import { plainText } from '@/utils/plainText';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ParsedScheduleRow } from '@/types/scheduler';
-import { geminiMediaTypes, geminiModelHeader, geminiModels, geminiPayload, geminiTimeoutCode, geminiTimeoutMs, maxFileBytes, requestGemini, uploadTimeoutCode } from '../../supabase/functions/_shared/gemini';
+import { geminiMediaTypes, geminiModelHeader, geminiModels, geminiPayload, geminiTimeoutCode, geminiTimeoutMs, maxFileBytes, matchesScheduleMedia, maxScheduleRows, requestGemini, uploadTimeoutCode } from '../../supabase/functions/_shared/gemini';
 
 const maxAttempts = 2;
 const initialDelayMs = 1500;
@@ -31,7 +33,9 @@ async function responseError(response: Response, personalKey?: string) {
     .find((value) => typeof value === 'string' && value.length);
   const showKeyEditor = data?.code === 'SCHEDULER_KEY_REQUIRED' || data?.code === 'SCHEDULER_IMPORT_LIMIT' || data?.code === 'SCHEDULER_IMPORT_UNAVAILABLE';
   const timedOut = data?.code === geminiTimeoutCode || response.status === 408 || response.status === 504;
-  const sanitized = personalKey ? message?.replaceAll(personalKey, '[redacted]') : message;
+  const sanitized = data?.code === 'SCHEDULER_KEY_REQUIRED'
+    ? 'Shared timetable import is unavailable. Open Gemini API key below, paste your key, then upload again.'
+    : personalKey ? message?.replaceAll(personalKey, '[redacted]') : message;
   return {
     error: new ScheduleImportError(sanitized ?? `Timetable import returned HTTP ${response.status}.`, showKeyEditor),
     stop: showKeyEditor || data?.code === uploadTimeoutCode,
@@ -122,7 +126,13 @@ async function parseSchedule(response: Response): Promise<ParsedScheduleRow[]> {
   if (!Array.isArray(rows) || !rows.every(isScheduleRow)) {
     throw new Error('Gemini returned an invalid schedule response.');
   }
-  return rows;
+  if (rows.length > maxScheduleRows) throw new Error('The timetable has too many rows. Split it into smaller files and try again.');
+  return rows.map(({ date, subject, topic, is_test }) => ({
+    date: isIsoCalendarDate(date.trim()) ? date.trim() : '',
+    subject: plainText(subject).slice(0, 100),
+    topic: plainText(topic).slice(0, 200),
+    is_test,
+  }));
 }
 
 export async function extractSchedule(file: File, {
@@ -136,6 +146,8 @@ export async function extractSchedule(file: File, {
   if (!file.size) throw new Error('Choose a nonempty file.');
   if (file.size > maxFileBytes) throw new Error('The timetable file exceeds 20 MB.');
   const mimeType = mediaType(file);
+  const signature = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
+  if (!matchesScheduleMedia(signature, mimeType)) throw new Error('The file contents do not match the selected file type.');
   const key = apiKey?.trim();
   if (key) {
     const body = geminiPayload(await file.arrayBuffer(), mimeType);
@@ -148,7 +160,7 @@ export async function extractSchedule(file: File, {
     if (import.meta.env.DEV) {
       return fetch('/api/schedule-import', { method: 'POST', headers, body: file, signal: requestSignal });
     }
-    if (!client) throw new ScheduleImportError('Open Gemini API key below, paste your key, then select Save key and upload again.', true);
+    if (!client) throw new ScheduleImportError('Open Gemini API key below, paste your key, then upload again.', true);
     const { data, error, response } = await client.functions.invoke('schedule-ai', { headers, body: file, signal: requestSignal });
     if (error?.context instanceof Response) return error.context;
     if (error) {

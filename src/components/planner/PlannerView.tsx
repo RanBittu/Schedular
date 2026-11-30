@@ -1,3 +1,5 @@
+import { SessionEditor } from '@/components/ui/EntryEditors';
+import { Pencil } from 'lucide-react';
 import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { DateOrderButton } from '@/components/ui/DateOrderButton';
 import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
@@ -67,6 +69,8 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
   const [newestFirst, setNewestFirst] = useState(false);
   const [localSearch, setLocalSearch] = useState('');
   const [selectedSubject, setSubjectFilter] = useState('');
+  const [editingId, setEditingId] = useState<string>();
+  const editing = studentStudyDays.find(({ id }) => id === editingId);
   const [addOpen, setAddOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(toIsoDate(new Date()));
 
@@ -419,6 +423,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
                       </td>
 
                       <td role="cell" data-label="Action" className="px-4 py-3.5 text-right">
+                        <Button size="sm" variant="ghost" aria-label={`Edit ${item.topic}`} onClick={() => setEditingId(item.id)}><Pencil size={16} /></Button>
                         <button
                           type="button"
                           onClick={() => deleteStudyDay(item.id)}
@@ -437,6 +442,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
         </div>
       </Card>
 
+      {editing && <SessionEditor key={editing.id} item={editing} onClose={() => setEditingId(undefined)} />}
       {/* Add Manual Study Day Modal (supports multiple entries for the same day) */}
       <Modal
         open={addOpen}

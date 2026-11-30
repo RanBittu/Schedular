@@ -1,3 +1,4 @@
+import { ClassSelect } from './ClassSelect';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { AvatarPicker, defaultAvatar, persistAvatar, type AvatarDraft } from './AvatarPicker';
@@ -52,7 +53,7 @@ export function CreateProfileForm({ initialName = '', onCreate, onCancel }: {
     setError('');
     try {
       onCreate({
-        name: cleanName, grade: useCase === 'study' ? cleanGrade : '', useCase, plannerModes: modes,
+        name: cleanName, grade: cleanGrade, useCase, plannerModes: modes,
         ...(isAdditionalProfile ? { email: plainText(email) } : {}),
         avatar: isAdditionalProfile ? null : await persistAvatar(avatar, account),
       });
@@ -80,7 +81,7 @@ export function CreateProfileForm({ initialName = '', onCreate, onCancel }: {
         {step === 1 && <>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-sm font-semibold">Display name<Input className="mt-1" autoComplete="name" required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} /></label>
-            {useCase === 'study' && <label className="block text-sm font-semibold">Class or grade<Input className="mt-1" required={!isAdditionalProfile} maxLength={100} value={grade} onChange={(event) => setGrade(event.target.value)} /></label>}
+            <ClassSelect required={useCase === 'study' && !isAdditionalProfile} value={grade} onChange={setGrade} />
             {isAdditionalProfile && <label className="block text-sm font-semibold">Email (optional)<Input className="mt-1" type="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /></label>}
           </div>
           {!isAdditionalProfile && <AvatarPicker value={avatar} onChange={setAvatar} initials={cleanName.slice(0, 2).toUpperCase() || 'SC'} background="#CCD5AE" />}

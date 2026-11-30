@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AvatarPicker, persistAvatar, type AvatarDraft } from '@/components/profile/AvatarPicker';
 import { WorkspaceModePicker } from '@/components/profile/WorkspaceModePicker';
-import { Button, Card } from '@/components/ui/Primitives';
+import { Card } from '@/components/ui/Primitives';
 import { useAccount } from '@/store/AccountContext';
 import { useScheduler } from '@/store/SchedulerContext';
 
@@ -13,13 +13,14 @@ export function WorkspacePreferences() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const saveAvatar = async () => {
-    if (avatarDraft === undefined || saving) return;
+  const saveAvatar = async (next: AvatarDraft) => {
+    if (saving) return;
+    setAvatarDraft(next);
     setSaving(true);
     setError('');
     setNotice('');
     try {
-      const avatar = await persistAvatar(avatarDraft, account);
+      const avatar = await persistAvatar(next, account);
       updateStudentProfile(activeStudent.id, { avatar });
       setAvatarDraft(undefined);
       if (syncWorkspace && !(await syncWorkspace())) {
@@ -28,6 +29,7 @@ export function WorkspacePreferences() {
         setNotice('Profile avatar saved.');
       }
     } catch (failure) {
+      setAvatarDraft(undefined);
       setError(failure instanceof Error ? failure.message : 'Could not save this avatar.');
     } finally { setSaving(false); }
   };
@@ -42,10 +44,8 @@ export function WorkspacePreferences() {
     </label>}
     <div className="border-t border-border-subtle pt-4">
       <fieldset disabled={saving} className="min-w-0">
-        <AvatarPicker value={avatarDraft === undefined ? activeStudent.avatar ?? null : avatarDraft} onChange={(next) => {
-          setAvatarDraft(next); setNotice(''); setError('');
-        }} initials={activeStudent.initials} background={activeStudent.avatarBg} />
-        {avatarDraft !== undefined && <Button type="button" className="mt-3" onClick={() => void saveAvatar()}>{saving ? 'Saving avatar…' : 'Save avatar'}</Button>}
+        <AvatarPicker value={avatarDraft === undefined ? activeStudent.avatar ?? null : avatarDraft} onChange={(next) => void saveAvatar(next)} initials={activeStudent.initials} background={activeStudent.avatarBg} />
+        {saving && <p className="mt-2 text-sm text-text-secondary" role="status">Saving avatar…</p>}
       </fieldset>
       {error && <p role="alert" className="mt-2 text-sm text-danger-text">{error}</p>}
       {notice && <p role="status" className="mt-2 text-sm text-success-text">{notice}</p>}

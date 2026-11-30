@@ -1,7 +1,7 @@
 import { QuickActions } from '@/components/ui/QuickActions';
-import { CalendarRange, ListTodo, Plus, Timer, Upload } from 'lucide-react';
+import { CalendarRange, Plus, Timer, Upload } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
-import { Button, Card } from '@/components/ui/Primitives';
+import { Button } from '@/components/ui/Primitives';
 import { HomeLink } from '@/components/ui/HomeLink';
 import { CheckInStreak } from './CheckInStreak';
 import { KpiBentoRow } from './KpiBentoRow';
@@ -10,6 +10,8 @@ import { TestPerformanceChart } from './TestPerformanceChart';
 import { SyllabusGaugeCard } from './SyllabusGaugeCard';
 import { UpcomingAndCatchUpCard } from './UpcomingAndCatchUpCard';
 
+import { DashboardTodoCard } from './DashboardTodoCard';
+
 interface DashboardViewProps {
   onOpenPdfImport: () => void;
   onOpenWeeklyPlanner: () => void;
@@ -17,13 +19,10 @@ interface DashboardViewProps {
 }
 
 export function DashboardView({ onOpenPdfImport, onOpenWeeklyPlanner, onAddSession }: DashboardViewProps) {
-  const { activeStudent, setActiveView, plannerModes, db, today, useCase, pdfEnabled, workspaceLabels } = useScheduler();
+  const { activeStudent, setActiveView, plannerModes, useCase, pdfEnabled, workspaceLabels } = useScheduler();
 
   const hasDailyPlanner = plannerModes.includes('planner');
   const hasTodoList = plannerModes.includes('todos');
-  const tasks = (db.todos ?? []).filter((todo) => todo.studentId === activeStudent.id && todo.date === today);
-  const completed = tasks.filter((todo) => todo.completed).length;
-
   return (
     <div className="space-y-4 sm:space-y-6">
       {/* Page Hero Header */}
@@ -62,13 +61,7 @@ export function DashboardView({ onOpenPdfImport, onOpenWeeklyPlanner, onAddSessi
       {useCase === 'study' && <KpiBentoRow />}
       <CheckInStreak />
 
-      {hasTodoList && <Card className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
-        <div className="min-w-0">
-          <h2 className="flex items-center gap-2 font-bold"><ListTodo size={18} />Today’s {workspaceLabels.todos}</h2>
-          <p className="mt-1 text-sm text-text-secondary">{tasks.length ? `${completed} of ${tasks.length} tasks complete` : 'No tasks for today.'}</p>
-        </div>
-        <Button variant="outline" onClick={() => setActiveView('todos')}>Open {workspaceLabels.todos}</Button>
-      </Card>}
+      {hasTodoList && <DashboardTodoCard key={activeStudent.id} />}
 
       {/* 7-Day Interactive Weekly Plan Calendar Strip */}
       {hasDailyPlanner && <WeeklyCalendarStrip onOpenWeeklyPlanner={onOpenWeeklyPlanner} onAddSession={onAddSession} />}

@@ -1,6 +1,7 @@
+import { TestEditor } from '@/components/ui/EntryEditors';
 import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { useState } from 'react';
-import { Check, ClipboardList, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, ClipboardList, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Badge, Button, Card, Input, Select } from '@/components/ui/Primitives';
 import { SubjectSelect } from '@/components/ui/SubjectSelect';
@@ -11,6 +12,8 @@ import { TestTrackerView } from './TestTrackerView';
 export function ReviewTrackerView() {
   const { studentTests, subjectOptions, subjectStyle, workspaceLabels, useCase, today, globalSearch,
     addManualTest, toggleReviewComplete, deleteTest, pdfEnabled } = useScheduler();
+  const [editingId, setEditingId] = useState<string>();
+  const editing = studentTests.find((item) => item.id === editingId);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState(subjectOptions[0] ?? '');
   const [date, setDate] = useState('');
@@ -26,6 +29,7 @@ export function ReviewTrackerView() {
     ...subjectOptions.map((value) => ({ value, label: value }))];
   const statusOptions = [
     { value: 'all', label: 'All statuses' }, { value: 'pending', label: 'Open' }, { value: 'graded', label: 'Complete' },
+    { value: 'not_conducted', label: 'Cancelled' }, { value: 'missed', label: 'Missed' }, { value: 'holiday', label: 'Holiday' },
   ];
   const activeCategory = subjectOptions.includes(filter) ? filter : '';
   const work = useCase === 'work';
@@ -86,11 +90,14 @@ export function ReviewTrackerView() {
                 <span className="size-2 rounded-full" style={{ backgroundColor: subjectStyle(item.subject).dot }} />
                 {item.subject || 'Uncategorized'} · {formatDisplayDate(item.date)}
               </p>
+              {item.notes && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-text-secondary">{item.notes}</p>}
             </div>
             <div className="flex flex-wrap items-center gap-1">
               <Badge tone={done ? 'sage' : item.date < today ? 'terracotta' : 'neutral'}>
-                {done ? 'Complete' : item.status === 'not_conducted' || item.status === 'holiday' ? 'Cancelled' : item.date < today ? 'Overdue' : 'Open'}
+                {done ? 'Complete' : item.status === 'not_conducted' ? 'Cancelled' : item.status === 'holiday' ? 'Holiday' : item.status === 'missed' ? 'Missed' : item.date < today ? 'Overdue' : 'Open'}
               </Badge>
+              {item.priority && <Badge tone={item.priority === 'High' ? 'terracotta' : 'neutral'}>{item.priority}</Badge>}
+              <Button size="sm" variant="ghost" aria-label={`Edit ${item.title}`} onClick={() => setEditingId(item.id)}><Pencil size={16} /> Edit</Button>
               {item.marksObtained === null && <Button size="sm" variant="ghost" aria-label={`${done ? 'Reopen' : 'Complete'} ${item.title}`} onClick={() => toggleReviewComplete(item.id)}>
                 {done ? <RotateCcw size={16} /> : <Check size={16} />}
               </Button>}
@@ -100,5 +107,6 @@ export function ReviewTrackerView() {
         })}
       </ul>
     </Card>
+    {editing && <TestEditor key={editing.id} item={editing} onClose={() => setEditingId(undefined)} />}
   </section>;
 }

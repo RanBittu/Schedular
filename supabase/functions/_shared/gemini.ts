@@ -1,4 +1,5 @@
 export const geminiModels = ['gemini-3.5-flash-lite', 'gemini-3.6-flash'] as const;
+export const maxScheduleRows = 1000;
 export const maxFileBytes = 20 * 1024 * 1024;
 export const geminiMediaTypes = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
 export const geminiModelHeader = 'x-scheduler-gemini-model';
@@ -28,6 +29,23 @@ const scheduleSchema = {
   required: ['rows'],
   additionalProperties: false,
 };
+
+export function matchesScheduleMedia(bytes: Uint8Array, mimeType: string) {
+  const startsWith = (signature: number[], offset = 0) =>
+    signature.every((value, index) => bytes[index + offset] === value);
+  switch (mimeType) {
+    case 'application/pdf':
+      return new TextDecoder().decode(bytes.subarray(0, 1024)).includes('%PDF-');
+    case 'image/png':
+      return startsWith([137, 80, 78, 71, 13, 10, 26, 10]);
+    case 'image/jpeg':
+      return startsWith([255, 216, 255]);
+    case 'image/webp':
+      return startsWith([82, 73, 70, 70]) && startsWith([87, 69, 66, 80], 8);
+    default:
+      return false;
+  }
+}
 
 export function geminiPayload(buffer: ArrayBuffer, mimeType: string) {
   const bytes = new Uint8Array(buffer);
@@ -72,7 +90,7 @@ export async function forwardSchedule(request: Request, apiKey?: string, authori
   const key = apiKey?.trim();
   if (!key) return scheduleJson({
     code: 'SCHEDULER_KEY_REQUIRED',
-    error: 'Shared timetable import is unavailable. Open Gemini API key below, paste your key, then select Save key and upload again.',
+    error: 'Shared timetable import is unavailable. Open Gemini API key below, paste your key, then upload again.',
   }, 503);
 
   if (Number(request.headers.get('Content-Length')) > maxFileBytes) {
@@ -85,6 +103,9 @@ export async function forwardSchedule(request: Request, apiKey?: string, authori
     if (denied) return denied;
     const upload = await readScheduleUpload(request.body, request.signal);
     if (upload instanceof Response) return upload;
+    if (!matchesScheduleMedia(new Uint8Array(upload, 0, Math.min(upload.byteLength, 1024)), mimeType)) {
+      return scheduleJson({ error: 'The file contents do not match the selected file type.' }, 415);
+    }
     const body = geminiPayload(upload, mimeType);
     const timeout = AbortSignal.timeout(geminiTimeoutMs);
     try {

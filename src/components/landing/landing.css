@@ -188,3 +188,5 @@
   .lp *, .lp *::before { animation: none !important; transition: none !important; }
   .lp-preview-screen, .lp-button:hover, .lp-feature:hover { transform: none; }
 }
+
+.lp-footer-credit { margin: 1.15rem 1rem 0; color: #e9edc9; text-align: center; font-size: 0.75rem; }

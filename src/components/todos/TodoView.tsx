@@ -1,8 +1,9 @@
+import { TodoEditor } from '@/components/ui/EntryEditors';
 import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { DateOrderButton } from '@/components/ui/DateOrderButton';
 import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
 import { useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ListTodo, Plus, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ListTodo, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Badge, Button, Card, Input, Select } from '@/components/ui/Primitives';
 import { addDays, formatDisplayDate, toIsoDate } from '@/utils/dateUtils';
@@ -15,6 +16,7 @@ const PRIORITY: Record<TodoPriority, 'terracotta' | 'bronze' | 'neutral'> = {
 export function TodoView() {
   const { activeStudent, db, today, addTodo, toggleTodo, deleteTodo, subjectOptions, subjectStyle, workspaceLabels, useCase } = useScheduler();
   const [taskFilter, setTaskFilter] = useState<'all' | 'completed' | 'remaining'>('all');
+  const [editingId, setEditingId] = useState<string>();
   const progressBar = useRef<HTMLDivElement>(null);
   const [allDates, setAllDates] = useState(false);
   const [newestFirst, setNewestFirst] = useState(false);
@@ -30,6 +32,7 @@ export function TodoView() {
       const order = (a.dueDate || a.date).localeCompare(b.dueDate || b.date);
       return newestFirst ? -order : order;
     });
+  const editing = (db.todos ?? []).find((task) => task.id === editingId && task.studentId === activeStudent.id);
   const visibleTasks = taskFilter === 'all' ? tasks : tasks.filter(({ completed }) => completed === (taskFilter === 'completed'));
   const completed = tasks.filter((todo) => todo.completed).length;
   const percent = tasks.length ? Math.round(completed / tasks.length * 100) : 0;
@@ -40,7 +43,7 @@ export function TodoView() {
     <div className="mx-auto max-w-4xl space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-extrabold">{!allDates && date === today ? `Today’s ${workspaceLabels.todos}` : workspaceLabels.todos}</h1>
+          <h1 className="text-3xl font-extrabold">{workspaceLabels.todos}</h1>
           <p className="mt-1 text-sm text-text-secondary">{allDates ? 'All dates' : formatDisplayDate(date)}</p>
         </div>
         <div role="group" aria-label="Task date navigation"
@@ -51,7 +54,7 @@ export function TodoView() {
           <Button size="sm" variant="outline" onClick={() => selectDate('')}>Today</Button>
         </div>
       </header>
-      <div className="hidden flex-wrap gap-2 md:flex">
+      <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant={allDates ? 'secondary' : 'outline'}
           aria-pressed={allDates} onClick={() => setAllDates(!allDates)}>All dates</Button>
         {allDates && <DateOrderButton newestFirst={newestFirst} onToggle={() => setNewestFirst(!newestFirst)} />}
@@ -115,12 +118,14 @@ export function TodoView() {
                     {task.dueDate < task.date && <Badge tone="neutral" title={`Originally due ${formatDisplayDate(task.dueDate)}`}>Rolled over</Badge>}
                   </div>
                 </div>
+                <Button aria-label={`Edit ${task.title}`} title="Edit task" variant="ghost" size="sm" onClick={() => setEditingId(task.id)}><Pencil size={16} /></Button>
                 <Button aria-label={`Delete ${task.title}`} variant="ghost" size="sm" onClick={() => deleteTodo(task.id)}><Trash2 size={15} /></Button>
               </li>
             ))}
           </ul>
         )}
       </Card>
+      {editing && <TodoEditor key={editing.id} item={editing} onClose={() => setEditingId(undefined)} />}
     </div>
   );
 }

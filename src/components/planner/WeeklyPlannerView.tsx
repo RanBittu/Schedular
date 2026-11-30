@@ -1,3 +1,5 @@
+import { SessionEditor } from '@/components/ui/EntryEditors';
+import { Pencil } from 'lucide-react';
 import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { useMemo, useState } from 'react';
 import {
@@ -28,6 +30,8 @@ interface WeeklyPlannerModalProps {
 export function WeeklyPlannerModal({ open, onClose, onAddSession }: WeeklyPlannerModalProps) {
   const { studentStudyDays, toggleTaskStatus, setActiveView, today: todayIso, subjectOptions, subjectStyle, workspaceLabels } = useScheduler();
 
+  const [editingId, setEditingId] = useState<string>();
+  const editing = studentStudyDays.find(({ id }) => id === editingId);
   const [selected, setSelectedSubject] = useState('');
   const [weekOffset, setWeekOffset] = useState(0);
   const [daySelection, setDaySelection] = useState('');
@@ -66,6 +70,7 @@ export function WeeklyPlannerModal({ open, onClose, onAddSession }: WeeklyPlanne
 
 
   return (
+    <>
     <Modal
       open={open}
       onClose={onClose}
@@ -264,6 +269,7 @@ export function WeeklyPlannerModal({ open, onClose, onAddSession }: WeeklyPlanne
                       <span className="text-[10px] font-semibold text-[#6B705C] dark:text-text-secondary">
                         {item.status === 'completed' ? 'Complete' : 'Incomplete'}
                       </span>
+                      <Button size="sm" variant="ghost" aria-label={`Edit ${item.topic}`} onClick={() => setEditingId(item.id)}><Pencil size={14} /></Button>
                     </div>
                   </div>
                   );
@@ -275,5 +281,7 @@ export function WeeklyPlannerModal({ open, onClose, onAddSession }: WeeklyPlanne
       </div>
     </div>
     </Modal>
+    {open && editing && <SessionEditor key={editing.id} item={editing} onClose={() => setEditingId(undefined)} />}
+    </>
   );
 }

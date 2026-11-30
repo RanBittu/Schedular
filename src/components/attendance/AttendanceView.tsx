@@ -9,13 +9,14 @@ import {
   CheckCircle2,
   Clock,
   Palmtree,
+  Pencil,
   Search,
   Trash2,
   X,
 } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { AttendanceStatus } from '@/types/scheduler';
-import { Badge, Button, Card, Input } from '@/components/ui/Primitives';
+import { Badge, Button, Card, Input, Modal, Select } from '@/components/ui/Primitives';
 import { formatDisplayDate, getDayName, toIsoDate } from '@/utils/dateUtils';
 import { cn } from '@/utils/cn';
 
@@ -43,6 +44,7 @@ export function AttendanceView() {
   const [statusFilter, setStatusFilter] = useState<AttendanceFilter>('all');
   const [quickDate, setQuickDate] = useState(toIsoDate(new Date()));
   const [quickNote, setQuickNote] = useState('');
+  const [editing, setEditing] = useState<{ date: string; status: AttendanceStatus; notes: string }>();
 
   // Dashboard navigation can hand off a specific attendance view. Manual navigation
   // resets the shared intent to "all", so a previous card click never leaks forward.
@@ -404,16 +406,20 @@ export function AttendanceView() {
                         )}
                       </td>
 
-                      <td role="cell" data-label="Clear" className="px-4 py-3.5 text-right">
+                      <td role="cell" data-label="Actions" className="px-4 py-3.5 text-right">
                         {row.status ? (
-                          <button
+                          <div className="inline-flex flex-wrap items-center gap-1">
+                            <Button size="sm" variant="ghost" aria-label={`Edit attendance for ${formatDisplayDate(row.date)}`}
+                              onClick={() => { if (row.status) setEditing({ date: row.date, status: row.status, notes: row.notes }); }}>
+                              <Pencil size={16} />
+                            </Button><button
                             type="button"
                             onClick={() => setAttendance(row.date, null)}
                             className="rounded-lg p-1.5 text-[#6B705C] hover:bg-[#F8E2DA] hover:text-[#9C4228] transition-colors dark:text-text-secondary"
                             aria-label="Clear attendance record"
                           >
                             <Trash2 className="h-4 w-4" />
-                          </button>
+                          </button></div>
                         ) : (
                           <span className="text-xs text-[#6B705C]/40 dark:text-text-secondary">—</span>
                         )}
@@ -426,6 +432,31 @@ export function AttendanceView() {
           </table>
         </div>
       </Card>
+      {editing && <Modal open title={useCase === 'study' ? 'Edit attendance' : 'Edit check-in'}
+        subtitle={formatDisplayDate(editing.date)} onClose={() => setEditing(undefined)}>
+        <form className="space-y-3" onSubmit={(event) => {
+          event.preventDefault();
+          setAttendance(editing.date, editing.status, editing.notes);
+          setEditing(undefined);
+        }}>
+          <label className="block text-sm font-semibold">Status
+            <Select className="mt-1" value={editing.status}
+              onChange={(event) => setEditing({ ...editing, status: event.target.value as AttendanceStatus })}>
+              <option value="present">{workspaceLabels.present}</option>
+              <option value="absent">{workspaceLabels.absent}</option>
+              <option value="holiday">Holiday</option>
+            </Select>
+          </label>
+          <label className="block text-sm font-semibold">Notes
+            <textarea className="mt-1 min-h-24 w-full rounded-xl border border-border-subtle bg-bg-main p-3"
+              value={editing.notes} maxLength={2000} onChange={(event) => setEditing({ ...editing, notes: event.target.value })} />
+          </label>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setEditing(undefined)}>Cancel</Button>
+            <Button type="submit">Save changes</Button>
+          </div>
+        </form>
+      </Modal>}
     </div>
   );
 }

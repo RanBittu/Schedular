@@ -1,3 +1,4 @@
+import { FooterLinks } from '@/components/layout/Footer';
 import { FeedbackForm } from './FeedbackForm';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
@@ -17,8 +18,8 @@ const workflows = [
 
 const features = [
   { title: 'Smart PDF Timetable Sync', text: 'Turn a timetable PDF into editable planner entries and sync scheduled tests in one pass.', icon: FileUp, kind: 'pdf' },
-  { title: 'Daily & To-Do Planners', text: 'Give structured sessions and smaller tasks their own place in your day.', icon: CalendarDays, kind: 'plan' },
-  { title: 'Adaptive Focus Timer', text: 'Pick a category, set the time, and give one task your full attention.', icon: Timer, kind: 'focus' },
+  { title: 'Daily Planner & To-do List', text: 'Give structured sessions and smaller tasks their own place in your day.', icon: CalendarDays, kind: 'plan' },
+  { title: 'Focus Timer', text: 'Pick a category, set the time, and give one task your full attention.', icon: Timer, kind: 'focus' },
   { title: 'Attendance & Streaks', text: 'Log check-ins and see how consistently you show up.', icon: CircleCheck, kind: 'streak' },
   { title: 'Score & Progress Tracking', text: 'See how your results change and decide what to work on next.', icon: ChartNoAxesCombined, kind: 'score' },
 ];
@@ -186,8 +187,9 @@ export function LandingPage({ signedIn, local }: { signedIn: boolean; local: boo
 
       <footer className="lp-footer">
         <div className="lp-wrap"><h2>Make tomorrow <em>easier.</em></h2><a className="lp-button" href={start}>{signedIn || local ? 'Launch App' : 'Get Started'} <ArrowUpRight size={18} /></a>
-          <div className="lp-footer-bottom"><a className="lp-wordmark" href={signedIn ? '/app' : '#top'} aria-label={brandLabel}><SchedulerLogo size={26} /> Scheduler<span>.</span></a><div className="flex flex-wrap gap-4"><a href="/owner">Owner sign-in</a><a href="#top">Back to top ↑</a></div></div>
+          <div className="lp-footer-bottom"><a className="lp-wordmark" href={signedIn ? '/app' : '#top'} aria-label={brandLabel}><SchedulerLogo size={26} /> Scheduler<span>.</span></a><FooterLinks /><div className="flex flex-wrap gap-4"><a href="/owner">Owner sign-in</a><a href="#top">Back to top ↑</a></div></div>
         </div>
+        <p className="lp-footer-credit">Created with Love by Ritwik Ranjeet in India</p>
       </footer>
     </div>
   );

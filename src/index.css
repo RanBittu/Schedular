@@ -333,3 +333,40 @@
 @media (prefers-reduced-motion: reduce) {
   .quick-actions-content, .quick-actions button svg { transition: none; }
 }
+
+.secret-input {
+  padding-right: 3rem;
+}
+
+.secret-input.secret-input-masked {
+  color: transparent;
+  caret-color: var(--secret-ink, #2b2d26);
+  text-shadow: 0 0 5px var(--secret-ink, #2b2d26), 0 0 8px var(--secret-ink, #2b2d26);
+}
+
+.secret-input-masked::placeholder {
+  text-shadow: none;
+}
+
+[data-theme="dark"] .secret-input {
+  --secret-ink: #e9edc9;
+}
+
+.secret-hint {
+  display: none;
+}
+
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .secret-input {
+    cursor: pointer;
+    padding-right: 0.875rem;
+  }
+
+  .secret-toggle {
+    display: none;
+  }
+
+  .secret-hint {
+    display: block;
+  }
+}

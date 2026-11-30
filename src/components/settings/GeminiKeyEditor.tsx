@@ -1,43 +1,37 @@
 import { useState } from 'react';
-import { Button, Input } from '@/components/ui/Primitives';
+import { useAutoSave } from '@/hooks/useAutoSave';
+import { SecretField } from '@/components/ui/SecretField';
 import { useAccount } from '@/store/AccountContext';
 import { getGeminiKey, saveGeminiKey } from '@/services/geminiKey';
 
 export function GeminiKeyEditor({ disabled }: { disabled?: boolean }) {
   const userId = useAccount()?.session.user.id;
   const [key, setKey] = useState(() => getGeminiKey(userId));
-  const [visible, setVisible] = useState(false);
   const [notice, setNotice] = useState<{ message: string; error?: boolean }>();
 
+  const { queue, flush } = useAutoSave();
+  const persist = (value: string) => {
+    try {
+      saveGeminiKey(value, userId);
+      setNotice({ message: value.trim() ? 'Gemini API key saved.' : 'Gemini API key removed.' });
+    } catch {
+      setNotice({ message: 'Browser storage is unavailable. Allow site storage to save your key.', error: true });
+    }
+  };
+
   return (
-    <form className="space-y-2" onSubmit={(event) => {
-      event.preventDefault();
-      try {
-        saveGeminiKey(key, userId);
-        setKey(key.trim());
-        setNotice({ message: key.trim() ? 'Gemini API key saved.' : 'Gemini API key removed.' });
-      } catch {
-        setNotice({ message: 'Browser storage is unavailable. Allow site storage to save your key.', error: true });
-      }
-    }}>
-      <label className="block text-sm font-semibold">
-        Gemini API key
-        <Input className="mt-1" type={visible ? 'text' : 'password'} value={key} disabled={disabled}
-          autoComplete="off" spellCheck={false} onChange={(event) => {
-            setKey(event.target.value);
-            setNotice(undefined);
-          }} />
-      </label>
+    <div className="space-y-2">
+      <SecretField label="Gemini API key" value={key} disabled={disabled} autoComplete="off" maxLength={256}
+        onBlur={() => flush('gemini')} onChange={(event) => {
+          const value = event.target.value;
+          setKey(value);
+          queue('gemini', () => persist(value));
+          setNotice(undefined);
+        }} />
       <p className="text-xs text-text-secondary">Optional. A saved key stays in this browser and is sent directly to Google.</p>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={disabled}>Save key</Button>
-        <Button type="button" variant="ghost" size="sm" onClick={() => setVisible(!visible)}>
-          {visible ? 'Hide key' : 'Show key'}
-        </Button>
-      </div>
       {notice && <p role={notice.error ? 'alert' : 'status'} className={notice.error ? 'text-sm text-danger-text' : 'text-sm text-success-text'}>
         {notice.message}
       </p>}
-    </form>
+    </div>
   );
 }

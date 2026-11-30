@@ -1,3 +1,4 @@
+import { getWorkspacePages } from './workspacePages';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { WorkspaceLoading } from '@/components/auth/WorkspaceLoading';
 import { useScheduler } from '@/store/SchedulerContext';
@@ -40,6 +41,11 @@ export function SchedulerShell() {
   };
 
   useEffect(() => { setMobileSidebarOpen(false); }, [activeView]);
+  const pageTitle = getWorkspacePages(useCase, plannerModes, pdfEnabled).find(({ id }) => id === activeView)?.label;
+  useEffect(() => {
+    if (pageTitle) document.title = `${pageTitle} | Scheduler`;
+    return () => { document.title = 'Scheduler'; };
+  }, [pageTitle]);
 
   useEffect(() => {
     const desktop = window.matchMedia('(min-width: 1024px)');
@@ -104,11 +110,11 @@ export function SchedulerShell() {
                 importToast={importToast}
               />
             )}
-            {activeView === 'todos' && <TodoView />}
-            <FocusTimerView key={activeStudent.id} visible={activeView === 'focus'} />
-            {activeView === 'attendance' && <AttendanceView />}
+            {activeView === 'todos' && <TodoView key={`todos:${activeStudent.id}`} />}
+            <FocusTimerView key={`focus:${activeStudent.id}`} visible={activeView === 'focus'} />
+            {activeView === 'attendance' && <AttendanceView key={`attendance:${activeStudent.id}`} />}
             {activeView === 'tests' && (useCase === 'work' || useCase === 'custom' ? <ReviewTrackerView /> : <TestTrackerView />)}
-            {activeView === 'settings' && <SettingsView onOpenPdfImport={() => setPdfModalOpen(true)} />}
+            {activeView === 'settings' && <SettingsView key={`settings:${activeStudent.id}`} onOpenPdfImport={() => setPdfModalOpen(true)} />}
             {activeView === 'guide' && (
               <Suspense fallback={<p role="status" className="text-sm text-text-secondary">Opening User Guide…</p>}>
                 <UserGuideView />

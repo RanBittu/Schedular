@@ -1,3 +1,4 @@
+import { useAutoSave } from '@/hooks/useAutoSave';
 import { useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, Eye, EyeOff, Pencil, Plus, RotateCcw, Tags, Trash2 } from 'lucide-react';
 import { Badge, Button, Card, Input, Modal, Select } from '@/components/ui/Primitives';
@@ -15,41 +16,55 @@ function CategoryEditor({ item, onSave, onCancel }: {
   const [code, setCode] = useState(item?.code ?? '');
   const [error, setError] = useState('');
   const noun = workspaceLabels.category.toLowerCase();
-  const save = (event: FormEvent) => {
-    event.preventDefault();
-    const nameValue = normalizeCategoryName(name);
+  const { queue, flush } = useAutoSave();
+  const persist = (draft: { name: string; color: string; code: string }) => {
+    const nameValue = normalizeCategoryName(draft.name);
     if (!nameValue) { setError(`Enter a ${noun} name.`); return; }
     const failure = onSave({
       ...item, id: item?.id ?? crypto.randomUUID(), active: item?.active ?? true,
-      name: nameValue, color, code: plainText(code) || undefined,
+      name: nameValue, color: draft.color, code: plainText(draft.code) || undefined,
     });
     setError(failure ?? '');
     if (!failure && !item) { setName(''); setCode(''); }
   };
+  const change = (draft: { name: string; color: string; code: string }) => {
+    setName(draft.name);
+    setColor(draft.color);
+    setCode(draft.code);
+    setError('');
+    if (item) queue('category', () => persist(draft));
+  };
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    if (item) flush('category');
+    else persist({ name, color, code });
+  };
 
   return (
-    <form onSubmit={save} className="space-y-3 rounded-xl border border-border-subtle bg-bg-elevated p-3">
+    <form onSubmit={save} onBlur={(event) => {
+      if (item && !event.currentTarget.contains(event.relatedTarget)) flush('category');
+    }} className="space-y-3 rounded-xl border border-border-subtle bg-bg-elevated p-3">
       <div className="grid gap-2 sm:grid-cols-[2fr_1fr]">
         <label className="min-w-0 text-xs font-semibold">{workspaceLabels.category} name
-          <Input className="mt-1" value={name} required maxLength={100} onChange={(event) => { setName(event.target.value); setError(''); }} />
+          <Input className="mt-1" value={name} required maxLength={100} onChange={(event) => change({ name: event.target.value, code, color })} />
         </label>
         <label className="min-w-0 text-xs font-semibold">Target or code (optional)
-          <Input className="mt-1" value={code} maxLength={60} onChange={(event) => setCode(event.target.value)} />
+          <Input className="mt-1" value={code} maxLength={60} onChange={(event) => change({ name, code: event.target.value, color })} />
         </label>
       </div>
       <fieldset>
         <legend className="text-xs font-semibold">Badge color</legend>
         <div className="flex flex-wrap gap-0.5">
           {subjectColors.map(({ name: label, hex }) => <button type="button" aria-label={label} title={label} aria-pressed={color === hex}
-            className="grid size-11 place-items-center rounded-full hover:bg-bg-card" key={hex} onClick={() => setColor(hex)}>
+            className="grid size-11 place-items-center rounded-full hover:bg-bg-card" key={hex} onClick={() => change({ name, code, color: hex })}>
             <span className={`size-6 rounded-full border border-black/15 ${color === hex ? 'ring-2 ring-text-primary ring-offset-2 ring-offset-bg-elevated' : ''}`} style={{ backgroundColor: hex }} />
           </button>)}
         </div>
       </fieldset>
       {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={!normalizeCategoryName(name)}>{item ? 'Save changes' : <><Plus size={16} /> Add {workspaceLabels.category}</>}</Button>
-        {onCancel && <Button type="button" variant="outline" onClick={onCancel}>Cancel editing</Button>}
+        {!item && <Button type="submit" disabled={!normalizeCategoryName(name)}><Plus size={16} /> Add {workspaceLabels.category}</Button>}
+        {onCancel && <Button type="button" variant="outline" onClick={() => { flush('category'); onCancel(); }}>Done</Button>}
       </div>
     </form>
   );
@@ -71,9 +86,8 @@ export function SubjectManager() {
     if (catalog.some((item) => item.id !== category.id && subjectKey(item.name) === subjectKey(category.name))) {
       return `A ${noun} with this name already exists.`;
     }
-    changeCategory({ type: 'save', category });
+    changeCategory({ type: 'save', category, editing: editing === category.id });
     setNotice(editing === category.id ? `${category.name} updated.` : `${category.name} added.`);
-    if (editing === category.id) setEditing(undefined);
   };
 
   const remove = (replacementId?: string) => {

@@ -1,3 +1,4 @@
+import { readFileSync, writeFileSync } from 'node:fs';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
@@ -52,6 +53,22 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       react(),
+      {
+        name: 'scheduler-netlify-headers',
+        apply: 'build',
+        writeBundle(output) {
+          const destinations = ["'self'", 'https://generativelanguage.googleapis.com'];
+          if (url) {
+            const origin = new URL(url).origin;
+            destinations.push(origin, origin.replace(/^http/, 'ws'));
+          }
+          const headers = readFileSync('public/_headers', 'utf8').replace(
+            "Content-Security-Policy: ",
+            `Content-Security-Policy: connect-src ${destinations.join(' ')}; `,
+          );
+          writeFileSync(path.join(output.dir ?? 'dist', '_headers'), headers);
+        },
+      },
       {
         name: 'schedule-import',
         configureServer(server) {

@@ -95,7 +95,7 @@ export function normalizeCategoryName(value: string) {
 }
 
 export type SubjectAction =
-  | { type: 'save'; category: SubjectCategory }
+  | { type: 'save'; category: SubjectCategory; editing?: boolean }
   | { type: 'move'; id: string; direction: -1 | 1 }
   | { type: 'toggle'; id: string }
   | { type: 'delete'; id: string; replacementId?: string }
@@ -163,7 +163,9 @@ export function updateSubjectCatalog(db: SchedulerDatabase, studentId: string, m
     const index = catalog.findIndex((category) => category.id === id);
     const item = catalog[index];
     if (action.type === 'save') {
-      const category = { ...action.category, name: normalizeCategoryName(action.category.name) };
+      if (action.editing && !item) return db;
+      const category = { ...action.category, active: item?.active ?? action.category.active,
+        name: normalizeCategoryName(action.category.name) };
       if (!category.name || catalog.some((other) => other.id !== id && subjectKey(other.name) === subjectKey(category.name))) return db;
       if (item && item.name !== category.name) next = rewriteSubjectReferences(db, studentId, item.name, category.name);
       if (item) catalog[index] = category;

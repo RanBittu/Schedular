@@ -95,6 +95,7 @@ export interface TestRecord {
   id: string;
   studentId: string;
   studyDayId?: string; // Links back to StudyDayItem if synced from PDF/planner
+  priority?: TodoPriority;
   kind?: 'review'; // Existing or untagged records are assessments.
   title: string;
   subject: SubjectName;
@@ -120,6 +121,7 @@ export interface AppSettings {
   pomodoroSeconds?: number;
   focusRingtoneSeconds?: number;
   deepWorkMinutes: number;
+  todoRollover?: boolean;
 }
 
 export interface FocusSession {

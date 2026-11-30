@@ -1,3 +1,4 @@
+import { TestEditor } from '@/components/ui/EntryEditors';
 import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
 import { QuickActions } from '@/components/ui/QuickActions';
@@ -5,7 +6,6 @@ import React, { useMemo, useState } from 'react';
 import {
   Award,
   Ban,
-  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -17,7 +17,6 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
-import { TestRecord } from '@/types/scheduler';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Badge, Button, Card, Input, Modal } from '@/components/ui/Primitives';
 import { SubjectSelect } from '@/components/ui/SubjectSelect';
@@ -34,8 +33,6 @@ export function TestTrackerView() {
     studentAttendance,
     studentTests: allTests,
     globalSearch,
-    upsertTestScore,
-    markTestNotConducted,
     addManualTest,
     deleteTest,
   } = useScheduler();
@@ -58,12 +55,8 @@ export function TestTrackerView() {
   const [exportError, setExportError] = useState('');
 
   // Score Edit Modal State
-  const [editingTestId, setEditingTest] = useState<string | null>(null);
-  const editingTest = editingTestId ? studentTests.find(({ id }) => id === editingTestId) : undefined;
-  const [marksObtained, setMarksObtained] = useState('');
-  const [maxMarks, setMaxMarks] = useState('50');
-  const [editNotes, setEditNotes] = useState('');
-
+  const [edit, setEdit] = useState<{ id: string; enterScore: boolean }>();
+  const editingTest = studentTests.find(({ id }) => id === edit?.id);
   // Manual Test Modal State
   const [manualOpen, setManualOpen] = useState(false);
   const [mTitle, setMTitle] = useState('');
@@ -127,29 +120,6 @@ export function TestTrackerView() {
     };
   }, [studentTests]);
 
-  const openEditor = (test: TestRecord) => {
-    setEditingTest(test.id);
-    setMarksObtained(test.marksObtained !== null ? String(test.marksObtained) : '');
-    setMaxMarks(test.maxMarks !== null ? String(test.maxMarks) : '50');
-    setEditNotes(test.notes ?? '');
-  };
-
-  const handleSaveScore = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingTest) return;
-    const obtained = Number(marksObtained);
-    const max = Number(maxMarks);
-    if (Number.isNaN(obtained) || Number.isNaN(max) || max <= 0 || obtained < 0) return;
-    upsertTestScore(editingTest.id, Math.min(obtained, max), max, editNotes);
-    setEditingTest(null);
-  };
-
-  const handleMarkNotConducted = () => {
-    if (!editingTest) return;
-    markTestNotConducted(editingTest.id, editNotes.trim() || 'Test not conducted');
-    setEditingTest(null);
-  };
-
   const handleAddManualTest = (e: React.FormEvent) => {
     e.preventDefault();
     if (!mTitle.trim()) return;
@@ -169,10 +139,6 @@ export function TestTrackerView() {
     setManualOpen(false);
   };
 
-  const livePreviewGrade = calculateTestGrade(
-    marksObtained !== '' ? Number(marksObtained) : null,
-    maxMarks !== '' ? Number(maxMarks) : null
-  );
 
   return (
     <div className="touch-controls space-y-5">
@@ -442,7 +408,7 @@ export function TestTrackerView() {
                   return (
                     <tr role="row"
                       key={test.id}
-                      onClick={() => openEditor(test)}
+                      onClick={() => setEdit({ id: test.id, enterScore: true })}
                       className="cursor-pointer bg-white hover:bg-[#FEFAE0]/75 dark:bg-bg-card dark:hover:bg-bg-elevated transition-colors"
                     >
                       <td role="cell" data-label="Date" className="px-4 py-3.5 whitespace-nowrap text-xs font-bold text-[#2B2D26] dark:text-text-primary">
@@ -528,11 +494,11 @@ export function TestTrackerView() {
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => openEditor(test)}
+                            onClick={() => setEdit({ id: test.id, enterScore: false })}
                             className="inline-flex items-center gap-1 rounded-full bg-[#E9EDC9] px-2.5 py-1 text-xs font-bold text-[#3A422E] hover:bg-[#CCD5AE] dark:text-accent-secondary dark:bg-success-bg dark:hover:bg-bg-elevated"
                           >
                             <Edit3 className="h-3 w-3" />
-                            {test.status === 'graded' ? 'Edit' : 'Enter Score'}
+                            Edit
                           </button>
                           <button
                             type="button"
@@ -553,102 +519,7 @@ export function TestTrackerView() {
         </div>
       </Card>
 
-      {/* Score Editor Modal */}
-      <Modal
-        open={Boolean(editingTest)}
-        onClose={() => setEditingTest(null)}
-        title="Enter Test Marks"
-        subtitle={
-          editingTest
-            ? `${editingTest.title} • ${editingTest.subject} (${formatDisplayDate(
-                editingTest.date
-              )})`
-            : undefined
-        }
-      >
-        <form onSubmit={handleSaveScore} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="tracker-marks" className="block text-xs font-semibold text-[#2B2D26] mb-1.5 dark:text-text-primary">
-                Marks Obtained
-              </label>
-              <Input
-                id="tracker-marks"
-                type="number"
-                step="0.5"
-                min="0"
-                required
-                value={marksObtained}
-                onChange={(e) => setMarksObtained(e.target.value)}
-                placeholder="e.g., 42"
-              />
-            </div>
-            <div>
-              <label htmlFor="tracker-maximum" className="block text-xs font-semibold text-[#2B2D26] mb-1.5 dark:text-text-primary">
-                Maximum Marks
-              </label>
-              <Input
-                id="tracker-maximum"
-                type="number"
-                step="0.5"
-                min="1"
-                required
-                value={maxMarks}
-                onChange={(e) => setMaxMarks(e.target.value)}
-                placeholder="e.g., 50"
-              />
-            </div>
-          </div>
-
-          {livePreviewGrade && (
-            <div className="flex items-center justify-between rounded-2xl bg-[#E9EDC9]/70 px-4 py-2.5 text-xs dark:bg-success-bg">
-              <span className="font-semibold text-[#3A422E] dark:text-accent-secondary">
-                Calculated Score Preview
-              </span>
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold text-sm text-[#2B2D26] dark:text-text-primary">
-                  {livePreviewGrade.percentage}%
-                </span>
-                <Badge tone={livePreviewGrade.tone}>{livePreviewGrade.letter}</Badge>
-              </div>
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-semibold text-[#2B2D26] mb-1.5 dark:text-text-primary">
-              Notes / Weak Topics Feedback (Optional)
-            </label>
-            <textarea
-              rows={3}
-              value={editNotes}
-              onChange={(e) => setEditNotes(e.target.value)}
-              placeholder="e.g., Need to revise trigonometric identities before finals."
-              className="w-full rounded-xl border border-[#E5DEC9] bg-white p-3 text-sm text-[#2B2D26] placeholder:text-[#6B705C]/70 focus:border-[#D4A373] focus:outline-none dark:text-text-primary dark:bg-bg-elevated dark:border-border-subtle"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-            <Button
-              type="button"
-              variant="danger"
-              onClick={handleMarkNotConducted}
-            >
-              <Ban className="h-4 w-4" />
-              Not Conducted
-            </Button>
-
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" onClick={() => setEditingTest(null)}>
-                Cancel
-              </Button>
-              <Button type="submit">
-                <CheckCircle2 className="h-4 w-4" />
-                Save Test Score
-              </Button>
-            </div>
-          </div>
-        </form>
-      </Modal>
+      {editingTest && <TestEditor key={editingTest.id} item={editingTest} enterScore={edit?.enterScore} onClose={() => setEdit(undefined)} />}
 
       {/* Add Manual Test Modal */}
       <Modal

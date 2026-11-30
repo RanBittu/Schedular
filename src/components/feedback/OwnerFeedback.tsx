@@ -1,3 +1,4 @@
+import { SecretField } from '@/components/ui/SecretField';
 import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, RefreshCw } from 'lucide-react';
@@ -68,9 +69,7 @@ function OwnerSignIn() {
           <label className="block text-sm font-semibold">Email
             <Input type="email" name="email" autoComplete="username" required className="mt-1" />
           </label>
-          <label className="block text-sm font-semibold">Password
-            <Input type="password" name="password" autoComplete="current-password" required className="mt-1" />
-          </label>
+          <SecretField label="Password" name="password" password autoComplete="current-password" required />
           <Button type="submit">{pending ? 'Signing in…' : 'Sign in'}</Button>
         </fieldset>
         {error && <p role="alert" className="text-sm text-danger-text">{error}</p>}

@@ -4,7 +4,7 @@ import type { PlannerMode, UseCase } from '@/types/scheduler';
 
 const MODES = [
   { id: 'planner', label: 'Daily Planner', description: 'Schedule subjects, chapters, and tests.' },
-  { id: 'todos', label: 'To-Do List', description: 'Track daily tasks and revision.' },
+  { id: 'todos', label: 'To-do List', description: 'Track daily tasks and revision.' },
 ] as const;
 
 export function PlannerModePicker({ value, onChange, useCase = 'study' }: {

@@ -1,3 +1,4 @@
+import { maxScheduleRows } from '../../../supabase/functions/_shared/gemini';
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, FileUp, Loader2, Plus, Trash2 } from 'lucide-react';
 import type { ParsedScheduleRow } from '@/types/scheduler';
@@ -100,7 +101,7 @@ export function PdfImportModal({ open = true, onClose, onImported, inline = fals
   const addEmptyRow = () => {
     const id = crypto.randomUUID();
     const row = { date: toIsoDate(new Date()), subject: subjectOptions[0] ?? '', topic: '', is_test: false };
-    setRows((previous) => [...previous, { id, row }]);
+    setRows((previous) => previous.length < maxScheduleRows ? [...previous, { id, row }] : previous);
   };
 
   const removeRow = (id: string) => setRows((previous) => previous.filter((entry) => entry.id !== id));
@@ -196,7 +197,7 @@ export function PdfImportModal({ open = true, onClose, onImported, inline = fals
             <span className="text-xs text-[#6B705C] dark:text-text-secondary">
               Rows checked as <strong>Test Day</strong> auto-sync to Test Tracker.
             </span>
-            <Button type="button" size="sm" variant="outline" onClick={addEmptyRow}>
+            <Button type="button" size="sm" variant="outline" disabled={rows.length >= maxScheduleRows} onClick={addEmptyRow}>
               <Plus className="h-3.5 w-3.5" />
               Add Row
             </Button>

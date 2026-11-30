@@ -1,3 +1,4 @@
+import { maxScheduleRows } from '../../supabase/functions/_shared/gemini';
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import {
   ActiveView,
@@ -24,6 +25,10 @@ import { getSubjectBadgeStyle } from '@/utils/gradeUtils';
 import { plainText } from '@/utils/plainText';
 import { addDays, getDayName, isIsoCalendarDate, toIsoDate } from '@/utils/dateUtils';
 
+type TodoFields = Pick<TodoItem, 'title' | 'subject' | 'priority' | 'dueDate'>;
+type SessionFields = Pick<StudyDayItem, 'topic' | 'subject' | 'date' | 'notes' | 'status' | 'isTest'>;
+type TestFields = Pick<TestRecord, 'title' | 'subject' | 'date' | 'notes' | 'status' | 'marksObtained' | 'maxMarks' | 'priority'>;
+
 type NewStudent = Pick<StudentProfile, 'name' | 'grade'> & {
   email?: string;
   useCase: UseCase;
@@ -48,6 +53,10 @@ interface SchedulerContextValue {
   plannerModes: PlannerMode[];
   setPlannerModes: (modes: PlannerMode[]) => void;
   addTodo: (todo: Omit<TodoItem, 'id' | 'studentId' | 'completed' | 'date'>) => void;
+  updateTodo: (id: string, input: TodoFields) => boolean;
+  updateStudyDay: (id: string, input: SessionFields) => boolean;
+  updateTest: (id: string, input: TestFields) => boolean;
+  updateArchive: (id: string, name: string, modes: PlannerMode[]) => boolean;
   toggleTodo: (id: string) => void;
   deleteTodo: (id: string) => void;
   today: string;
@@ -95,13 +104,6 @@ interface SchedulerContextValue {
   addStudyDays: (items: Array<Omit<StudyDayItem, 'id' | 'studentId' | 'source'>>) => void;
   deleteStudyDay: (dayId: string) => void;
   importScheduleRows: (rows: ParsedScheduleRow[], source?: 'pdf' | 'manual') => { addedDays: number; addedTests: number; skippedDays: number };
-  upsertTestScore: (
-    testId: string,
-    marksObtained: number,
-    maxMarks: number,
-    notes: string
-  ) => void;
-  markTestNotConducted: (testId: string, notes?: string) => void;
   addManualTest: (payload: {
     title: string;
     kind?: TestRecord['kind'];
@@ -129,7 +131,7 @@ const SchedulerContext = createContext<SchedulerContextValue | null>(null);
 const DEFAULT_PLANNER_MODES: PlannerMode[] = ['planner'];
 
 function rollOverTodos(db: SchedulerDatabase, today: string): SchedulerDatabase {
-  if (!db.todos?.some((todo) => !todo.completed && todo.date < today)) return db;
+  if (db.settings.todoRollover === false || !db.todos?.some((todo) => !todo.completed && todo.date < today)) return db;
   return {
     ...db,
     todos: db.todos.map((todo) => !todo.completed && todo.date < today ? { ...todo, date: today } : todo),
@@ -194,7 +196,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     if (db.todos?.some((todo) => !todo.completed && todo.date < today)) {
       setDb((previous) => rollOverTodos(previous, today));
     }
-  }, [db.todos, setDb, today]);
+  }, [db.todos, db.settings.todoRollover, setDb, today]);
   const [attendanceFilter, setAttendanceFilter] = useState<'all' | 'present' | 'absent'>('all');
   const [globalSearch, setGlobalSearch] = useState('');
   const activeStudent = useMemo(
@@ -275,25 +277,103 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   };
 
   const addTodo = (input: Omit<TodoItem, 'id' | 'studentId' | 'completed' | 'date'>) => {
-    const title = plainText(input.title);
-    if (!title || !input.dueDate) return;
+    const title = plainText(input.title).slice(0, 200);
+    if (!title || !isIsoCalendarDate(input.dueDate) || !['High', 'Medium', 'Low'].includes(input.priority)) return;
     const todo: TodoItem = {
       ...input,
-      subject: plainText(input.subject),
+      subject: plainText(input.subject).slice(0, 100),
       id: crypto.randomUUID(),
       studentId: activeStudent.id,
       title,
-      date: input.dueDate < today ? today : input.dueDate,
+      date: input.dueDate < today && db.settings.todoRollover !== false ? today : input.dueDate,
       completed: false,
     };
     setDb((previous) => ({ ...previous, todos: [...(previous.todos ?? []), todo] }));
+  };
+
+  const updateTodo = (id: string, input: TodoFields) => {
+    const title = plainText(input.title).slice(0, 200);
+    if (!title || !isIsoCalendarDate(input.dueDate) || !['High', 'Medium', 'Low'].includes(input.priority)) return false;
+    setDb((previous) => ({
+      ...previous,
+      todos: previous.todos?.map((item) => {
+        if (item.id !== id || item.studentId !== activeStudent.id) return item;
+        const date = item.dueDate === input.dueDate ? item.date : input.dueDate;
+        return { ...item, ...input, title, subject: plainText(input.subject).slice(0, 100),
+          date: !item.completed && previous.settings.todoRollover !== false && date < today ? today : date };
+      }),
+    }));
+    return true;
+  };
+
+  const updateStudyDay = (id: string, input: SessionFields) => {
+    const topic = plainText(input.topic).slice(0, 200);
+    if (!topic || !isIsoCalendarDate(input.date) || !['pending', 'completed', 'incomplete', 'holiday'].includes(input.status)) return false;
+    const subject = plainText(input.subject).slice(0, 100);
+    const notes = plainText(input.notes ?? '').slice(0, 2000);
+    const newTestId = crypto.randomUUID();
+    setDb((previous) => {
+      const day = previous.studyDays.find((item) => item.id === id && item.studentId === activeStudent.id);
+      if (!day) return previous;
+      const linked = previous.tests.filter((test) => test.studyDayId === id && test.studentId === day.studentId);
+      const tests = previous.tests.flatMap((test) => {
+        if (!linked.includes(test)) return [test];
+        if (input.isTest) return [{ ...test, title: topic, subject, date: input.date }];
+        return test.status !== 'pending' || test.notes ? [{ ...test, studyDayId: undefined }] : [];
+      });
+      if (input.isTest && linked.length === 0) {
+        tests.push({ id: newTestId, studentId: day.studentId, studyDayId: id,
+          title: topic, subject, date: input.date, source: 'manual',
+          kind: useCase === 'work' || useCase === 'custom' ? 'review' : undefined,
+          status: 'pending', marksObtained: null, maxMarks: null });
+      }
+      return { ...previous, tests, studyDays: previous.studyDays.map((item) =>
+        item === day ? { ...day, ...input, topic, subject, notes, day: getDayName(input.date) } : item) };
+    });
+    return true;
+  };
+
+  const updateTest = (id: string, input: TestFields) => {
+    const title = plainText(input.title).slice(0, 200);
+    if (!title || !isIsoCalendarDate(input.date) || !['pending', 'graded', 'not_conducted', 'missed', 'holiday'].includes(input.status)) return false;
+    const entry = studentTests.find((test) => test.id === id);
+    if (!entry) return false;
+    const scored = entry.kind !== 'review' && input.status === 'graded';
+    if (scored && (input.marksObtained === null || input.maxMarks === null
+      || !Number.isFinite(input.marksObtained) || !Number.isFinite(input.maxMarks)
+      || input.maxMarks <= 0 || input.marksObtained < 0 || input.marksObtained > input.maxMarks)) return false;
+    const subject = plainText(input.subject).slice(0, 100);
+    setDb((previous) => ({
+      ...previous,
+      tests: previous.tests.map((test) => test.id === id && test.studentId === activeStudent.id
+        ? { ...test, ...input, title, subject, notes: plainText(input.notes ?? '').slice(0, 2000),
+          marksObtained: scored ? input.marksObtained : null, maxMarks: scored ? input.maxMarks : null }
+        : test),
+      studyDays: previous.studyDays.map((day) => day.id === entry.studyDayId && day.studentId === activeStudent.id
+        ? { ...day, topic: title, subject, date: input.date, day: getDayName(input.date) } : day),
+    }));
+    return true;
+  };
+
+  const updateArchive = (id: string, name: string, modes: PlannerMode[]) => {
+    const clean = plainText(name).slice(0, 100);
+    if (!clean || !modes.length) return false;
+    setDb((previous) => ({
+      ...previous,
+      students: previous.students.map((student) => student.id === activeStudent.id
+        ? { ...student, archivedPlanners: student.archivedPlanners?.map((archive) =>
+          archive.id === id ? { ...archive, name: clean, modes } : archive) }
+        : student),
+    }));
+    return true;
   };
 
   const toggleTodo = (id: string) => {
     setDb((previous) => ({
       ...previous,
       todos: previous.todos?.map((todo) =>
-        todo.id === id && todo.studentId === activeStudent.id ? { ...todo, completed: !todo.completed } : todo
+        todo.id === id && todo.studentId === activeStudent.id ? { ...todo, completed: !todo.completed,
+          date: todo.completed && previous.settings.todoRollover !== false && todo.date < today ? today : todo.date } : todo
       ),
     }));
   };
@@ -559,8 +639,8 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     status: AttendanceStatus | null,
     notes?: string
   ) => {
-    if (!date) return;
-    const cleanNotes = notes === undefined ? undefined : plainText(notes);
+    if (!isIsoCalendarDate(date)) return;
+    const cleanNotes = notes === undefined ? undefined : plainText(notes).slice(0, 2000);
     setDb((prev) => {
       const current = prev.attendanceRecords ?? [];
       const existing = current.find(
@@ -646,14 +726,14 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     const newTests: TestRecord[] = [];
 
     items.forEach((item, index) => {
-      const topic = plainText(item.topic);
-      const subject = plainText(item.subject);
+      const topic = plainText(item.topic).slice(0, 200);
+      const subject = plainText(item.subject).slice(0, 100);
       if (!topic || !isIsoCalendarDate(item.date)) return;
       const uniqueSuffix = `${batchTs}-${index}-${Math.random().toString(36).slice(2, 6)}`;
       const newDayId = `day-${uniqueSuffix}`;
       newDays.push({
         ...item,
-        topic, subject,
+        topic, subject, notes: plainText(item.notes ?? '').slice(0, 2000),
         id: newDayId,
         studentId: activeStudent.id,
         day: item.day || getDayName(item.date),
@@ -688,8 +768,8 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   const deleteStudyDay = (dayId: string) => {
     setDb((prev) => ({
       ...prev,
-      studyDays: prev.studyDays.filter((d) => d.id !== dayId),
-      tests: prev.tests.filter((t) => t.studyDayId !== dayId),
+      studyDays: prev.studyDays.filter((day) => day.id !== dayId || day.studentId !== activeStudent.id),
+      tests: prev.tests.filter((test) => test.studyDayId !== dayId || test.studentId !== activeStudent.id),
     }));
   };
 
@@ -702,9 +782,10 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     const existing = new Set(studentStudyDays.map(({ date, subject, topic }) => entryKey(date, subject, topic)));
     const attendanceByDate = new Map(studentAttendance.map(({ date, status }) => [date, status]));
 
-    for (const row of rows) {
-      const subject = plainText(row.subject);
-      const topic = plainText(row.topic);
+    for (const row of rows.slice(0, maxScheduleRows)) {
+      if (!row || typeof row.subject !== 'string' || typeof row.topic !== 'string' || typeof row.date !== 'string' || typeof row.is_test !== 'boolean') continue;
+      const subject = plainText(row.subject).slice(0, 100);
+      const topic = plainText(row.topic).slice(0, 200);
       if (!subject || !topic || !isIsoCalendarDate(row.date)) continue;
       const key = entryKey(row.date, subject, topic);
       if (existing.has(key)) continue;
@@ -753,45 +834,6 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     return { addedDays: addedStudyDays.length, addedTests: addedTests.length, skippedDays: rows.length - addedStudyDays.length };
   };
 
-  const upsertTestScore = (
-    testId: string,
-    marksObtained: number,
-    maxMarks: number,
-    notes: string
-  ) => {
-    setDb((prev) => ({
-      ...prev,
-      tests: prev.tests.map((test) =>
-        test.id === testId
-          ? {
-              ...test,
-              marksObtained,
-              maxMarks,
-              notes: plainText(notes),
-              status: 'graded',
-            }
-          : test
-      ),
-    }));
-  };
-
-  const markTestNotConducted = (testId: string, notes?: string) => {
-    setDb((prev) => ({
-      ...prev,
-      tests: prev.tests.map((test) =>
-        test.id === testId
-          ? {
-              ...test,
-              marksObtained: null,
-              maxMarks: null,
-              notes: notes === undefined ? test.notes : plainText(notes),
-              status: 'not_conducted',
-            }
-          : test
-      ),
-    }));
-  };
-
   const addManualTest = (payload: {
     title: string;
     kind?: TestRecord['kind'];
@@ -801,23 +843,24 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     maxMarks: number | null;
     notes: string;
   }) => {
-    const title = plainText(payload.title);
+    const title = plainText(payload.title).slice(0, 200);
     if (!title || !isIsoCalendarDate(payload.date)) return;
     const isGraded =
       payload.marksObtained !== null &&
       payload.maxMarks !== null &&
-      payload.maxMarks > 0;
+      Number.isFinite(payload.marksObtained) && Number.isFinite(payload.maxMarks) &&
+      payload.maxMarks > 0 && payload.marksObtained >= 0 && payload.marksObtained <= payload.maxMarks;
 
     const newTest: TestRecord = {
-      id: `manual-test-${Date.now()}`,
+      id: crypto.randomUUID(),
       studentId: activeStudent.id,
       title,
       kind: payload.kind,
-      subject: plainText(payload.subject),
+      subject: plainText(payload.subject).slice(0, 100),
       date: payload.date,
       marksObtained: isGraded ? payload.marksObtained : null,
       maxMarks: isGraded ? payload.maxMarks : null,
-      notes: plainText(payload.notes),
+      notes: plainText(payload.notes).slice(0, 2000),
       status: isGraded ? 'graded' : 'pending',
       source: 'manual',
     };
@@ -839,9 +882,9 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
 
   const deleteTest = (testId: string) => {
     setDb((prev) => {
-      const deleted = prev.tests.find((test) => test.id === testId);
+      const deleted = prev.tests.find((test) => test.id === testId && test.studentId === activeStudent.id);
       if (!deleted) return prev;
-      const tests = prev.tests.filter((test) => test.id !== testId);
+      const tests = prev.tests.filter((test) => test !== deleted);
       const linkedDay = deleted.studyDayId;
       const studyDays = linkedDay && !tests.some((test) => test.studyDayId === linkedDay)
         ? prev.studyDays.map((day) => day.id === linkedDay ? { ...day, isTest: false } : day)
@@ -900,7 +943,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
         studentFocusSessions,
         plannerModes,
         setPlannerModes,
-        addTodo,
+        addTodo, updateTodo, updateStudyDay, updateTest, updateArchive,
         toggleTodo,
         deleteTodo,
         today,
@@ -924,8 +967,6 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
         addStudyDays,
         deleteStudyDay,
         importScheduleRows,
-        upsertTestScore,
-        markTestNotConducted,
         addManualTest,
         deleteTest,
         toggleReviewComplete,
