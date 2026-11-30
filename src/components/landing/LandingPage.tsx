@@ -3,7 +3,7 @@ import { FeedbackForm } from './FeedbackForm';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
   ArrowDown, ArrowRight, ArrowUpRight, BookOpen, BriefcaseBusiness, CalendarDays, ChartNoAxesCombined,
-  Check, CircleCheck, FileUp, Leaf, ListTodo, Moon, Play, Sparkles, Sun, Timer,
+  Check, CircleCheck, FileUp, Heart, Leaf, ListTodo, Moon, Play, Sparkles, Sun, Timer,
 } from 'lucide-react';
 import { SchedulerLogo } from '@/components/ui/SchedulerLogo';
 import { formatDuration } from '@/services/focusTime';
@@ -194,7 +194,10 @@ export function LandingPage({ signedIn, local }: { signedIn: boolean; local: boo
               <a className="lp-wordmark" href={signedIn ? '/app' : '#top'} aria-label={brandLabel}>
                 <SchedulerLogo size={26} /> Scheduler<span>.</span>
               </a>
-              <p className="lp-footer-credit">Created with Love by Ritwik Ranjeet in India</p>
+              <p className="lp-footer-credit">
+                <Heart size={14} fill="currentColor" aria-hidden="true" />
+                <span><strong>Created with Love</strong> by Ritwik Ranjeet in India</span>
+              </p>
             </div>
             <FooterLinks />
           </div>
