@@ -1,9 +1,9 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { WorkspaceLoading } from '@/components/auth/WorkspaceLoading';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TopBar } from '@/components/layout/TopBar';
-import { PlannerView } from '@/components/planner/PlannerView';
+import { PlannerView, type SessionRequest } from '@/components/planner/PlannerView';
 import { WeeklyPlannerModal } from '@/components/planner/WeeklyPlannerView';
 import { FocusTimerView } from '@/components/focus/FocusTimerView';
 import { AttendanceView } from '@/components/attendance/AttendanceView';
@@ -29,7 +29,15 @@ export function SchedulerShell() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [weeklyPlannerOpen, setWeeklyPlannerOpen] = useState(false);
+  const [sessionRequest, setSessionRequest] = useState<SessionRequest | null>(null);
   const [importToast, setImportToast] = useState<string | null>(null);
+  const clearSessionRequest = useCallback(() => setSessionRequest(null), []);
+
+  const addWeeklySession = (date: string, subject: string) => {
+    setSessionRequest({ date, subject });
+    setWeeklyPlannerOpen(false);
+    setActiveView('planner');
+  };
 
   useEffect(() => { setMobileSidebarOpen(false); }, [activeView]);
 
@@ -83,6 +91,7 @@ export function SchedulerShell() {
                 <DashboardView
                   onOpenPdfImport={() => setPdfModalOpen(true)}
                   onOpenWeeklyPlanner={() => setWeeklyPlannerOpen(true)}
+                  onAddSession={addWeeklySession}
                 />
               </Suspense>
             )}
@@ -90,6 +99,8 @@ export function SchedulerShell() {
               <PlannerView
                 onOpenPdfImport={() => setPdfModalOpen(true)}
                 onOpenWeeklyPlanner={() => setWeeklyPlannerOpen(true)}
+                sessionRequest={sessionRequest}
+                onSessionRequestHandled={clearSessionRequest}
                 importToast={importToast}
               />
             )}
@@ -112,7 +123,8 @@ export function SchedulerShell() {
           <PdfImportModal open onClose={() => setPdfModalOpen(false)} onImported={handleImported} />
         </Suspense>
       )}
-      <WeeklyPlannerModal open={weeklyPlannerOpen && plannerModes.includes('planner')} onClose={() => setWeeklyPlannerOpen(false)} />
+      <WeeklyPlannerModal open={weeklyPlannerOpen && plannerModes.includes('planner')}
+        onClose={() => setWeeklyPlannerOpen(false)} onAddSession={addWeeklySession} />
     </div>
   );
 }

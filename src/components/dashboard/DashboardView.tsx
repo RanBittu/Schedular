@@ -13,9 +13,10 @@ import { UpcomingAndCatchUpCard } from './UpcomingAndCatchUpCard';
 interface DashboardViewProps {
   onOpenPdfImport: () => void;
   onOpenWeeklyPlanner: () => void;
+  onAddSession: (date: string, subject: string) => void;
 }
 
-export function DashboardView({ onOpenPdfImport, onOpenWeeklyPlanner }: DashboardViewProps) {
+export function DashboardView({ onOpenPdfImport, onOpenWeeklyPlanner, onAddSession }: DashboardViewProps) {
   const { activeStudent, setActiveView, plannerModes, db, today, useCase, pdfEnabled, workspaceLabels } = useScheduler();
 
   const hasDailyPlanner = plannerModes.includes('planner');
@@ -70,7 +71,7 @@ export function DashboardView({ onOpenPdfImport, onOpenWeeklyPlanner }: Dashboar
       </Card>}
 
       {/* 7-Day Interactive Weekly Plan Calendar Strip */}
-      {hasDailyPlanner && <WeeklyCalendarStrip onOpenWeeklyPlanner={onOpenWeeklyPlanner} />}
+      {hasDailyPlanner && <WeeklyCalendarStrip onOpenWeeklyPlanner={onOpenWeeklyPlanner} onAddSession={onAddSession} />}
 
       {useCase !== 'personal' && <div className={`grid gap-5 ${useCase === 'study' ? 'xl:grid-cols-[7fr_5fr]' : ''}`}>
         {useCase === 'study' && <div className="flex min-w-0"><TestPerformanceChart /></div>}

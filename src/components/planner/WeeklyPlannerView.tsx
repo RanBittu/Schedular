@@ -17,14 +17,15 @@ import {
 } from '@/utils/dateUtils';
 import { subjectKey } from '@/services/subjectCategories';
 import { cn } from '@/utils/cn';
-import { WeekDayPicker } from './WeekDayPicker';
+import { EmptyWeekDayAction, WeekDayPicker } from './WeekDayPicker';
 
 interface WeeklyPlannerModalProps {
   open: boolean;
   onClose: () => void;
+  onAddSession: (date: string, subject: string) => void;
 }
 
-export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
+export function WeeklyPlannerModal({ open, onClose, onAddSession }: WeeklyPlannerModalProps) {
   const { studentStudyDays, toggleTaskStatus, setActiveView, today: todayIso, subjectOptions, subjectStyle, workspaceLabels } = useScheduler();
 
   const [selected, setSelectedSubject] = useState('');
@@ -163,10 +164,15 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
         </div>}
       </Card>
 
-      <WeekDayPicker days={weekColumns} selectedDate={selectedDate} onSelect={setDaySelection} />
+      <WeekDayPicker days={weekColumns} selectedDate={selectedDate} onSelect={setDaySelection}
+        onAddSession={(date) => onAddSession(date, selectedSubject)} />
       <div role="region" aria-label="Weekly planner days"
         className="grid min-w-0 gap-3.5 xl:grid-cols-[repeat(7,minmax(8rem,1fr))] xl:overflow-x-auto xl:pb-2">
-        {weekColumns.map((col) => (
+        {weekColumns.map((col) => col.items.length === 0 ? (
+          <EmptyWeekDayAction key={col.iso} date={col.iso} subject={selectedSubject}
+            className={cn(col.iso !== selectedDate && 'hidden xl:flex', 'xl:min-h-[220px]', col.isToday && 'border-accent-primary')}
+            onClick={() => onAddSession(col.iso, selectedSubject)} />
+        ) : (
           <Card
             key={col.iso}
             className={cn(
@@ -201,74 +207,68 @@ export function WeeklyPlannerModal({ open, onClose }: WeeklyPlannerModalProps) {
                 )}
               </div>
 
-              {col.items.length === 0 ? (
-                <div className="flex min-h-14 items-center justify-center xl:min-h-28 rounded-2xl border border-dashed border-[#E5DEC9] bg-[#FEFAE0]/45 dark:border-border-subtle dark:bg-bg-main/50 px-2 text-center text-[11px] text-[#6B705C] dark:text-text-secondary">
-                  {selectedSubject ? `No ${selectedSubject} scheduled` : 'No sessions scheduled'}
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {col.items.map((item) => {
-                    const subjStyle = subjectStyle(item.subject);
-                    return (
-                      <div
-                      key={item.id}
-                      className={cn(
-                        'rounded-2xl border p-2.5 space-y-2 transition-colors',
-                        item.status === 'completed' &&
-                          'border-[#CCD5AE] bg-[#E9EDC9]/55 dark:border-success-text/40 dark:bg-success-bg',
-                        item.status === 'incomplete' &&
-                          'border-[#F0CFC4] bg-[#F8E2DA]/45 dark:border-danger-text/40 dark:bg-danger-bg',
-                        item.status === 'holiday' &&
-                          'border-[#D4A373]/50 bg-[#FAEDCD]/65 dark:border-holiday-text/40 dark:bg-holiday-bg',
-                        item.status === 'pending' &&
-                          'border-[#EDE6D0] bg-[#FEFAE0]/60 dark:border-border-subtle dark:bg-bg-elevated'
-                      )}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-1">
+              <div className="space-y-2.5">
+                {col.items.map((item) => {
+                  const subjStyle = subjectStyle(item.subject);
+                  return (
+                    <div
+                    key={item.id}
+                    className={cn(
+                      'rounded-2xl border p-2.5 space-y-2 transition-colors',
+                      item.status === 'completed' &&
+                        'border-[#CCD5AE] bg-[#E9EDC9]/55 dark:border-success-text/40 dark:bg-success-bg',
+                      item.status === 'incomplete' &&
+                        'border-[#F0CFC4] bg-[#F8E2DA]/45 dark:border-danger-text/40 dark:bg-danger-bg',
+                      item.status === 'holiday' &&
+                        'border-[#D4A373]/50 bg-[#FAEDCD]/65 dark:border-holiday-text/40 dark:bg-holiday-bg',
+                      item.status === 'pending' &&
+                        'border-[#EDE6D0] bg-[#FEFAE0]/60 dark:border-border-subtle dark:bg-bg-elevated'
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <span
+                        className={cn(
+                          'inline-flex items-center min-w-0 gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold',
+                          subjStyle.bg,
+                          subjStyle.text
+                        )}
+                      >
                         <span
-                          className={cn(
-                            'inline-flex items-center min-w-0 gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold',
-                            subjStyle.bg,
-                            subjStyle.text
-                          )}
-                        >
-                          <span
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: subjStyle.dot }}
-                          />
-                          <span className="min-w-0 break-words">{item.subject || 'Uncategorized'}</span>
-                        </span>
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: subjStyle.dot }}
+                        />
+                        <span className="min-w-0 break-words">{item.subject || 'Uncategorized'}</span>
+                      </span>
 
-                        <button
-                          type="button"
-                          onClick={() => toggleTaskStatus(item.id, item.status === 'completed' ? 'incomplete' : 'completed')}
-                          aria-label={`Mark ${item.topic} ${item.status === 'completed' ? 'incomplete' : 'complete'}`}
-                          className={cn(
-                            'flex size-11 xl:size-8 shrink-0 items-center justify-center rounded-full border',
-                            item.status === 'completed'
-                              ? 'border-[#5F6B4E] bg-[#3A422E] text-[#FEFAE0] dark:border-success-text dark:bg-success-bg dark:text-success-text'
-                              : 'border-[#C86D51] bg-[#C86D51] text-[#FEFAE0] dark:border-danger-text dark:bg-danger-bg dark:text-danger-text'
-                          )}
-                        >
-                          {item.status === 'completed' && <Check className="h-3 w-3" />}
-                          {item.status !== 'completed' && <X className="h-3 w-3" />}
-                        </button>
-                      </div>
-
-                      <p className="break-words text-sm font-semibold leading-snug xl:text-xs">
-                        {item.topic}
-                      </p>
-
-                      <div className="flex flex-wrap items-center gap-1">
-                        <span className="text-[10px] font-semibold text-[#6B705C] dark:text-text-secondary">
-                          {item.status === 'completed' ? 'Complete' : 'Incomplete'}
-                        </span>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleTaskStatus(item.id, item.status === 'completed' ? 'incomplete' : 'completed')}
+                        aria-label={`Mark ${item.topic} ${item.status === 'completed' ? 'incomplete' : 'complete'}`}
+                        className={cn(
+                          'flex size-11 xl:size-8 shrink-0 items-center justify-center rounded-full border',
+                          item.status === 'completed'
+                            ? 'border-[#5F6B4E] bg-[#3A422E] text-[#FEFAE0] dark:border-success-text dark:bg-success-bg dark:text-success-text'
+                            : 'border-[#C86D51] bg-[#C86D51] text-[#FEFAE0] dark:border-danger-text dark:bg-danger-bg dark:text-danger-text'
+                        )}
+                      >
+                        {item.status === 'completed' && <Check className="h-3 w-3" />}
+                        {item.status !== 'completed' && <X className="h-3 w-3" />}
+                      </button>
                     </div>
-                    );
-                  })}
-                </div>
-              )}
+
+                    <p className="break-words text-sm font-semibold leading-snug xl:text-xs">
+                      {item.topic}
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="text-[10px] font-semibold text-[#6B705C] dark:text-text-secondary">
+                        {item.status === 'completed' ? 'Complete' : 'Incomplete'}
+                      </span>
+                    </div>
+                  </div>
+                  );
+                })}
+              </div>
             </div>
           </Card>
         ))}

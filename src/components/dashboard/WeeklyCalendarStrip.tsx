@@ -7,7 +7,7 @@ import { formatShortDate, getDayName, getShortDayName, getWeekDates } from '@/ut
 import { subjectKey } from '@/services/subjectCategories';
 import { TaskCompletionStatus } from '@/types/scheduler';
 import { cn } from '@/utils/cn';
-import { WeekDayPicker } from '@/components/planner/WeekDayPicker';
+import { EmptyWeekDayAction, WeekDayPicker } from '@/components/planner/WeekDayPicker';
 
 const NEXT_STATUS: Record<TaskCompletionStatus, TaskCompletionStatus> = {
   pending: 'completed',
@@ -18,9 +18,10 @@ const NEXT_STATUS: Record<TaskCompletionStatus, TaskCompletionStatus> = {
 
 interface WeeklyCalendarStripProps {
   onOpenWeeklyPlanner: () => void;
+  onAddSession: (date: string, subject: string) => void;
 }
 
-export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStripProps) {
+export function WeeklyCalendarStrip({ onOpenWeeklyPlanner, onAddSession }: WeeklyCalendarStripProps) {
   const { studentStudyDays, today: todayIso, toggleTaskStatus, subjectOptions, subjectStyle, workspaceLabels, useCase } = useScheduler();
   const [selected, setSelectedSubject] = useState('');
   const [daySelection, setDaySelection] = useState('');
@@ -81,10 +82,15 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
         ))}
       </div>
 
-      <WeekDayPicker days={weekDays} selectedDate={selectedDate} onSelect={setDaySelection} />
+      <WeekDayPicker days={weekDays} selectedDate={selectedDate} onSelect={setDaySelection}
+        onAddSession={(date) => onAddSession(date, selectedSubject)} />
       <div role="region" aria-label="Weekly schedule days"
         className="grid min-w-0 gap-2.5 xl:grid-cols-[repeat(7,minmax(6.5rem,1fr))] xl:overflow-x-auto xl:pb-2">
-        {weekDays.map((slot) => (
+        {weekDays.map((slot) => slot.items.length === 0 ? (
+          <EmptyWeekDayAction key={slot.iso} date={slot.iso} subject={selectedSubject}
+            className={cn(slot.iso !== selectedDate && 'hidden xl:flex', 'xl:min-h-[138px]', slot.isToday && 'border-accent-primary')}
+            onClick={() => onAddSession(slot.iso, selectedSubject)} />
+        ) : (
           <div
             key={slot.iso}
             className={cn(
@@ -120,77 +126,69 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner }: WeeklyCalendarStrip
               )}
             </div>
 
-            {slot.items.length > 0 ? (
-              <div className="space-y-2 xl:max-h-48 xl:overflow-y-auto xl:pr-0.5">
-                {slot.items.map((item) => {
-                  const badgeStyle = subjectStyle(item.subject);
-                  return (
-                    <div
-                      key={item.id}
-                      className="rounded-xl border border-[#EDE6D0]/80 bg-white/85 dark:border-border-subtle dark:bg-bg-card p-2 space-y-1"
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <div className="flex items-center gap-1 flex-wrap min-w-0">
-                          <span
-                            className={cn(
-                              'inline-flex items-center min-w-0 gap-1 rounded-full px-1.5 py-0.5 text-xs font-bold xl:text-[10px]',
-                              badgeStyle.bg,
-                              badgeStyle.text
-                            )}
-                          >
-                            <span
-                              className="h-1.5 w-1.5 shrink-0 rounded-full"
-                              style={{ backgroundColor: badgeStyle.dot }}
-                            />
-                            <span className="min-w-0 break-words">{item.subject || 'Uncategorized'}</span>
-                          </span>
-                          {item.isTest && (
-                            <span className="rounded-full bg-[#D4A373]/30 px-1.5 py-0.5 text-[9px] font-bold text-[#7D552D] dark:text-holiday-text dark:bg-[var(--accent-primary-tint)]">
-                              {workspaceLabels.review.toUpperCase()}
-                            </span>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            toggleTaskStatus(item.id, NEXT_STATUS[item.status])
-                          }
-                          aria-label={`${item.topic}: ${item.status}. Change to ${NEXT_STATUS[item.status]}`}
-                          title={`Status: ${item.status} (click to cycle)`}
+            <div className="space-y-2 xl:max-h-48 xl:overflow-y-auto xl:pr-0.5">
+              {slot.items.map((item) => {
+                const badgeStyle = subjectStyle(item.subject);
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-[#EDE6D0]/80 bg-white/85 dark:border-border-subtle dark:bg-bg-card p-2 space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <div className="flex items-center gap-1 flex-wrap min-w-0">
+                        <span
                           className={cn(
-                            'flex size-11 shrink-0 xl:size-8 items-center justify-center rounded-full border',
-                            item.status === 'completed' &&
-                              'border-[#5F6B4E] bg-[#CCD5AE] text-[#2B2D26] dark:border-success-text/50 dark:bg-success-bg dark:text-success-text',
-                            item.status === 'incomplete' &&
-                              'border-[#C86D51] bg-[#F8E2DA] text-[#9C4228] dark:border-danger-text/50 dark:bg-danger-bg dark:text-danger-text',
-                            item.status === 'holiday' &&
-                              'border-[#D4A373] bg-[#FAEDCD] text-[#7D552D] dark:border-holiday-text/50 dark:bg-holiday-bg dark:text-holiday-text',
-                            item.status === 'pending' &&
-                              'border-[#D8D0B8] bg-white text-[#6B705C] dark:border-border-subtle dark:bg-bg-elevated dark:text-text-secondary'
+                            'inline-flex items-center min-w-0 gap-1 rounded-full px-1.5 py-0.5 text-xs font-bold xl:text-[10px]',
+                            badgeStyle.bg,
+                            badgeStyle.text
                           )}
                         >
-                          {item.status === 'completed' && <Check className="h-3 w-3" />}
-                          {item.status === 'incomplete' && <XIcon className="h-3 w-3" />}
-                          {item.status === 'holiday' && <Palmtree className="h-2.5 w-2.5" />}
-                          {item.status === 'pending' && <Clock className="h-2.5 w-2.5" />}
-                        </button>
+                          <span
+                            className="h-1.5 w-1.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: badgeStyle.dot }}
+                          />
+                          <span className="min-w-0 break-words">{item.subject || 'Uncategorized'}</span>
+                        </span>
+                        {item.isTest && (
+                          <span className="rounded-full bg-[#D4A373]/30 px-1.5 py-0.5 text-[9px] font-bold text-[#7D552D] dark:text-holiday-text dark:bg-[var(--accent-primary-tint)]">
+                            {workspaceLabels.review.toUpperCase()}
+                          </span>
+                        )}
                       </div>
 
-                      <p className="break-words text-sm font-semibold leading-snug xl:line-clamp-2 xl:text-[11px]">
-                        {item.topic}
-                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          toggleTaskStatus(item.id, NEXT_STATUS[item.status])
+                        }
+                        aria-label={`${item.topic}: ${item.status}. Change to ${NEXT_STATUS[item.status]}`}
+                        title={`Status: ${item.status} (click to cycle)`}
+                        className={cn(
+                          'flex size-11 shrink-0 xl:size-8 items-center justify-center rounded-full border',
+                          item.status === 'completed' &&
+                            'border-[#5F6B4E] bg-[#CCD5AE] text-[#2B2D26] dark:border-success-text/50 dark:bg-success-bg dark:text-success-text',
+                          item.status === 'incomplete' &&
+                            'border-[#C86D51] bg-[#F8E2DA] text-[#9C4228] dark:border-danger-text/50 dark:bg-danger-bg dark:text-danger-text',
+                          item.status === 'holiday' &&
+                            'border-[#D4A373] bg-[#FAEDCD] text-[#7D552D] dark:border-holiday-text/50 dark:bg-holiday-bg dark:text-holiday-text',
+                          item.status === 'pending' &&
+                            'border-[#D8D0B8] bg-white text-[#6B705C] dark:border-border-subtle dark:bg-bg-elevated dark:text-text-secondary'
+                        )}
+                      >
+                        {item.status === 'completed' && <Check className="h-3 w-3" />}
+                        {item.status === 'incomplete' && <XIcon className="h-3 w-3" />}
+                        {item.status === 'holiday' && <Palmtree className="h-2.5 w-2.5" />}
+                        {item.status === 'pending' && <Clock className="h-2.5 w-2.5" />}
+                      </button>
                     </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="mt-1 flex flex-col items-start justify-end xl:mt-auto">
-                <span className="rounded-full bg-[#F3EFE0] dark:bg-bg-elevated px-2 py-0.5 text-[10px] font-medium text-[#6B705C] dark:text-text-secondary">
-                  {selectedSubject ? `No ${selectedSubject} scheduled` : 'No sessions scheduled'}
-                </span>
-              </div>
-            )}
+
+                    <p className="break-words text-sm font-semibold leading-snug xl:line-clamp-2 xl:text-[11px]">
+                      {item.topic}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         ))}
       </div>

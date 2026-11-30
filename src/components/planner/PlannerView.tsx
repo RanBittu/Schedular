@@ -2,7 +2,7 @@ import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { DateOrderButton } from '@/components/ui/DateOrderButton';
 import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
 import { QuickActions } from '@/components/ui/QuickActions';
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -25,10 +25,17 @@ import { subjectKey } from '@/services/subjectCategories';
 import { cn } from '@/utils/cn';
 import type { TaskCompletionStatus } from '@/types/scheduler';
 
+export interface SessionRequest {
+  date: string;
+  subject: string;
+}
+
 interface PlannerViewProps {
   onOpenPdfImport: () => void;
   onOpenWeeklyPlanner: () => void;
   importToast: string | null;
+  sessionRequest: SessionRequest | null;
+  onSessionRequestHandled: () => void;
 }
 
 interface DraftSession {
@@ -45,7 +52,7 @@ const createEmptySession = (subject = ''): DraftSession => ({
   isTest: false,
 });
 
-export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast }: PlannerViewProps) {
+export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast, sessionRequest, onSessionRequestHandled }: PlannerViewProps) {
   const {
     studentStudyDays, subjectOptions, subjectStyle, workspaceLabels, useCase, pdfEnabled,
     globalSearch,
@@ -105,11 +112,20 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
     setAllDates(false);
   };
 
-  const openAddModalForDate = (dateIso: string = toIsoDate(new Date())) => {
+  const defaultSubject = subjectOptions[0] ?? '';
+  const openAddModalForDate = useCallback((dateIso: string, subject = defaultSubject) => {
     setNewDate(dateIso);
-    setDraftSessions([createEmptySession(subjectOptions[0])]);
+    setDraftSessions([createEmptySession(subject)]);
     setAddOpen(true);
-  };
+  }, [defaultSubject]);
+
+  useEffect(() => {
+    if (!sessionRequest) return;
+    setSelectedDate(sessionRequest.date);
+    setAllDates(false);
+    openAddModalForDate(sessionRequest.date, sessionRequest.subject);
+    onSessionRequestHandled();
+  }, [sessionRequest, openAddModalForDate, onSessionRequestHandled]);
 
   const updateDraftSession = (key: string, patch: Partial<DraftSession>) => {
     setDraftSessions((prev) =>
@@ -438,6 +454,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast 
               <Input
                 type="date"
                 required
+                aria-label="Session date"
                 value={newDate}
                 onChange={(e) => setNewDate(e.target.value)}
               />
