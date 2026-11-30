@@ -109,6 +109,7 @@ export function useCloudWorkspace({ client, session }: Account) {
     const next = update(current.current);
     if (next === current.current) return;
     publish(next);
+    setStatus('Changes pending sync…');
     savePending();
     schedule();
   }, [publish, savePending, schedule]);
