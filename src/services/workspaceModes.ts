@@ -1,4 +1,4 @@
-import type { ActiveView, PlannerMode, StudentProfile, UseCase } from '@/types/scheduler';
+import type { ActiveView, OptionalWorkspaceView, PlannerMode, UseCase } from '@/types/scheduler';
 
 export const workspaceModes = {
   study: {
@@ -6,7 +6,7 @@ export const workspaceModes = {
     category: 'Subject', categories: 'Subjects', topic: 'Chapter or topic', topics: 'Chapters',
     planner: 'Daily Planner', todos: 'To-do List', attendance: 'Attendance Tracker',
     timer: 'Focus Timer', review: 'Test', reviews: 'Tests', tracker: 'Test Tracker',
-    upcoming: 'Upcoming Tests', present: 'Present', absent: 'Absent', defaults: 'Default CBSE Subjects',
+    upcoming: 'Upcoming Tests', present: 'Present', absent: 'Absent', defaults: 'Default Subjects',
   },
   work: {
     label: 'Work / Projects', short: 'Work', description: 'Sprints, deliverables, meetings, and deep work.',
@@ -35,16 +35,21 @@ export function getUseCase(value: unknown): UseCase {
   return value === 'work' || value === 'personal' || value === 'custom' ? value : 'study';
 }
 
+export function isReviewUseCase(useCase: UseCase): boolean {
+  return useCase === 'work' || useCase === 'custom';
+}
+
 export function defaultPlannerModes(useCase: UseCase): PlannerMode[] {
   return useCase === 'personal' ? ['todos'] : useCase === 'study' ? ['planner'] : ['planner', 'todos'];
 }
 
-export function canImportPdf(profile: Pick<StudentProfile, 'useCase' | 'academicPdf'>) {
-  return getUseCase(profile.useCase) === 'study' || profile.academicPdf === true;
-}
-
-export function isWorkspaceViewAvailable(view: ActiveView, useCase: UseCase, modes: PlannerMode[], pdfEnabled: boolean) {
+export function isWorkspaceViewAvailable(
+  view: ActiveView, useCase: UseCase, modes: PlannerMode[], hasAcademicTracking: boolean,
+  hiddenViews: readonly OptionalWorkspaceView[] = [],
+) {
+  if (hiddenViews.some((hiddenView) => hiddenView === view)) return false;
   if (view === 'planner' || view === 'todos') return modes.includes(view);
-  if (view === 'tests') return useCase !== 'personal' || pdfEnabled;
+  if (view === 'syllabus') return useCase === 'study';
+  if (view === 'tests') return useCase !== 'personal' || hasAcademicTracking;
   return true;
 }

@@ -1,23 +1,26 @@
-import { SessionEditor } from '@/components/ui/EntryEditors';
-import { Pencil } from 'lucide-react';
 import { FilterDropdown } from '@/components/ui/FilterDropdown';
+import { useWeeklySubject } from '@/hooks/useWeeklySubject';
 import { useMemo, useState } from 'react';
 import {
+  CalendarDays,
   CalendarRange,
   Check,
+  Clock,
   ChevronLeft,
   ChevronRight,
   X,
 } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
-import { Badge, Button, Card, Modal } from '@/components/ui/Primitives';
+import type { StudyDayItem } from '@/types/scheduler';
+import { Badge, Button, Card, Modal, SubjectBadge } from '@/components/ui/Primitives';
+import { HeaderActionButton } from '@/components/ui/HeaderActionButton';
 import {
   addDays,
   formatShortDate,
+  getDayName,
   getShortDayName,
   getWeekDates,
 } from '@/utils/dateUtils';
-import { subjectKey } from '@/services/subjectCategories';
 import { cn } from '@/utils/cn';
 import { EmptyWeekDayAction, WeekDayPicker } from './WeekDayPicker';
 
@@ -25,25 +28,24 @@ interface WeeklyPlannerModalProps {
   open: boolean;
   onClose: () => void;
   onAddSession: (date: string, subject: string) => void;
+  onOpenDate: (date: string) => void;
+  onOpenSession: (item: StudyDayItem) => void;
 }
 
-export function WeeklyPlannerModal({ open, onClose, onAddSession }: WeeklyPlannerModalProps) {
-  const { studentStudyDays, toggleTaskStatus, setActiveView, today: todayIso, subjectOptions, subjectStyle, workspaceLabels } = useScheduler();
+export function WeeklyPlannerModal({ open, onClose, onAddSession, onOpenDate, onOpenSession }: WeeklyPlannerModalProps) {
+  const { studyDaysForDates, toggleTaskStatus, today: todayIso, subjectOptions, subjectStyle, workspaceLabels } = useScheduler();
 
-  const [editingId, setEditingId] = useState<string>();
-  const editing = studentStudyDays.find(({ id }) => id === editingId);
-  const [selected, setSelectedSubject] = useState('');
   const [weekOffset, setWeekOffset] = useState(0);
   const [daySelection, setDaySelection] = useState('');
 
   const weekDates = useMemo(() => {
-    const anchor = addDays(new Date(`${todayIso}T00:00:00`), weekOffset * 7);
+    const anchor = addDays(new Date(`${todayIso}T12:00:00`), weekOffset * 7);
     return getWeekDates(anchor);
   }, [todayIso, weekOffset]);
 
-  const selectedSubject = subjectOptions.includes(selected) ? selected :
-    subjectOptions.find((subject) => studentStudyDays.some((item) =>
-      weekDates.includes(item.date) && subjectKey(item.subject) === subjectKey(subject))) ?? subjectOptions[0] ?? '';
+  const studentStudyDays = useMemo(() => studyDaysForDates(weekDates), [studyDaysForDates, weekDates]);
+  const { value: subjectValue, onChange: selectSubject, options: weeklySubjects, selectedSubject, filteredSessions } =
+    useWeeklySubject(subjectOptions, studentStudyDays);
 
   const weekColumns = useMemo(() => {
     return weekDates.map((iso) => ({
@@ -52,30 +54,25 @@ export function WeeklyPlannerModal({ open, onClose, onAddSession }: WeeklyPlanne
       dayNum: iso.slice(8, 10),
       shortDate: formatShortDate(iso),
       isToday: iso === todayIso,
-      items: studentStudyDays.filter(
-        (d) => d.date === iso && (!selectedSubject || subjectKey(d.subject) === subjectKey(selectedSubject))
-      ),
+      items: filteredSessions.filter((day) => day.date === iso),
     }));
-  }, [weekDates, studentStudyDays, selectedSubject, todayIso]);
+  }, [weekDates, filteredSessions, todayIso]);
 
   const selectedDate = weekDates.includes(daySelection) ? daySelection : weekOffset === 0 ? todayIso : weekDates[0];
 
   const weekSummary = useMemo(() => {
     const all = weekColumns.flatMap((c) => c.items);
     const completed = all.filter((i) => i.status === 'completed').length;
-    const incomplete = all.filter((i) => i.status === 'incomplete').length;
     const tests = all.filter((i) => i.isTest).length;
-    return { total: all.length, completed, incomplete, tests };
+    return { total: all.length, completed, tests };
   }, [weekColumns]);
 
 
   return (
-    <>
     <Modal
       open={open}
       onClose={onClose}
       title="Weekly Planner"
-      subtitle="Choose a category to review its weekly schedule."
       maxWidthClass="max-w-7xl"
     >
     <div className="space-y-5">
@@ -112,11 +109,11 @@ export function WeeklyPlannerModal({ open, onClose, onAddSession }: WeeklyPlanne
         </div>
       </div>
 
-      {/* Weekly category filters */}
-      <Card className="p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#E9EDC9] text-[#3A422E] dark:bg-success-bg dark:text-accent-secondary">
+      {/* Week summary and day picker */}
+      <Card className="space-y-3 p-3 max-lg:rounded-3xl sm:p-4">
+        <header className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[#E9EDC9] text-[#3A422E] dark:bg-success-bg dark:text-accent-secondary">
               <CalendarRange className="h-4 w-4" />
             </div>
             <div>
@@ -124,53 +121,23 @@ export function WeeklyPlannerModal({ open, onClose, onAddSession }: WeeklyPlanne
                 {formatShortDate(weekDates[0])} – {formatShortDate(weekDates[6])}
               </p>
               <p className="text-xs text-[#6B705C] dark:text-text-secondary">
-                {selectedSubject && <><span className="font-semibold text-text-primary">{selectedSubject}</span> · </>}
                 {weekSummary.total} {weekSummary.total === 1 ? 'session' : 'sessions'},{' '}
                 {weekSummary.completed} completed, {weekSummary.tests} {workspaceLabels.review.toLowerCase()} entries
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => { setActiveView('planner'); onClose(); }}
-            className="rounded-full border border-[#E5DEC9] px-3 py-1 text-xs font-semibold text-[#2B2D26] hover:bg-[#FAEDCD]/70 dark:border-border-subtle dark:text-text-primary dark:hover:bg-bg-elevated transition-colors"
-          >
-            Open {workspaceLabels.planner}
-          </button>
-        </div>
+          <HeaderActionButton icon={CalendarDays} label={`Open ${workspaceLabels.planner}`}
+            onClick={() => onOpenDate(selectedDate)} className="dark:max-lg:bg-transparent" />
+        </header>
 
-        {subjectOptions.length > 0 && <FilterDropdown className="xl:hidden" label={workspaceLabels.category}
-          value={selectedSubject} onChange={setSelectedSubject}
-          options={subjectOptions.map((subj) => ({ value: subj, label: subj }))} />}
-        {subjectOptions.length > 0 && <div className="hidden flex-wrap items-center gap-1.5 xl:flex border-t border-[#EDE6D0] dark:border-border-subtle pt-3">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B705C] dark:text-text-secondary mr-1">
-            {workspaceLabels.category}
-          </span>
-          {subjectOptions.map((subj) => {
-            const active = selectedSubject === subj;
-            return (
-              <button
-                key={subj}
-                aria-pressed={active}
-                type="button"
-                onClick={() => setSelectedSubject(subj)}
-                className={cn(
-                  'rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all',
-                  active
-                    ? 'bg-[#3A422E] text-[#FEFAE0] dark:bg-accent-primary dark:text-bg-main shadow-xs'
-                    : 'bg-[#F6F1DF] text-[#6B705C] hover:bg-[#E9EDC9] hover:text-[#2B2D26] dark:bg-bg-elevated dark:text-text-secondary dark:hover:bg-border-subtle dark:hover:text-text-primary'
-                )}
-              >
-                {subj}
-              </button>
-            );
-          })}
-        </div>}
+        <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:border-t lg:border-border-subtle lg:pt-3">
+          {weeklySubjects.length > 0 && <FilterDropdown inlineOnMobile className="lg:max-w-xs lg:flex-[1_1_12rem]"
+            label={workspaceLabels.category} value={subjectValue} onChange={selectSubject} options={weeklySubjects} />}
+          <WeekDayPicker days={weekColumns} selectedDate={selectedDate} onSelect={setDaySelection} />
+        </div>
       </Card>
 
-      <WeekDayPicker days={weekColumns} selectedDate={selectedDate} onSelect={setDaySelection}
-        onAddSession={(date) => onAddSession(date, selectedSubject)} />
       <div role="region" aria-label="Weekly planner days"
         className="grid min-w-0 gap-3.5 xl:grid-cols-[repeat(7,minmax(8rem,1fr))] xl:overflow-x-auto xl:pb-2">
         {weekColumns.map((col) => col.items.length === 0 ? (
@@ -181,16 +148,17 @@ export function WeeklyPlannerModal({ open, onClose, onAddSession }: WeeklyPlanne
           <Card
             key={col.iso}
             className={cn(
-              'p-3.5 min-w-0 flex-col xl:flex xl:min-h-[220px]',
+              'min-w-0 flex-col p-3.5 max-lg:border-border-subtle max-lg:bg-bg-elevated dark:max-lg:bg-bg-elevated xl:flex xl:min-h-[220px]',
               col.iso === selectedDate ? 'flex' : 'hidden',
               col.isToday
-                ? 'border-[#D4A373] bg-[#FAEDCD]/40 dark:border-accent-primary dark:bg-bg-elevated'
-                : 'bg-white dark:bg-bg-card'
+                ? 'lg:border-[#D4A373] lg:bg-[#FAEDCD]/40 dark:lg:border-accent-primary dark:lg:bg-bg-elevated'
+                : 'lg:bg-white dark:lg:bg-bg-card'
             )}
           >
             <div>
-              <div className="flex items-center justify-between border-b border-[#EDE6D0] dark:border-border-subtle pb-2 mb-3">
-                <div>
+              <div className="mb-3 flex items-center justify-between lg:border-b lg:border-[#EDE6D0] lg:pb-2 dark:lg:border-border-subtle">
+                <h4 className="text-base font-bold lg:hidden">{getDayName(col.iso)}, {col.shortDate}</h4>
+                <div className="hidden lg:block">
                   <span className="text-[11px] font-bold uppercase text-[#6B705C] dark:text-text-secondary block">
                     {col.shortDay}
                   </span>
@@ -219,7 +187,7 @@ export function WeeklyPlannerModal({ open, onClose, onAddSession }: WeeklyPlanne
                     <div
                     key={item.id}
                     className={cn(
-                      'rounded-2xl border p-2.5 space-y-2 transition-colors',
+                      'relative isolate rounded-2xl border p-2.5 space-y-2 transition-colors hover:!border-accent-primary focus-within:!border-accent-primary',
                       item.status === 'completed' &&
                         'border-[#CCD5AE] bg-[#E9EDC9]/55 dark:border-success-text/40 dark:bg-success-bg',
                       item.status === 'incomplete' &&
@@ -227,50 +195,43 @@ export function WeeklyPlannerModal({ open, onClose, onAddSession }: WeeklyPlanne
                       item.status === 'holiday' &&
                         'border-[#D4A373]/50 bg-[#FAEDCD]/65 dark:border-holiday-text/40 dark:bg-holiday-bg',
                       item.status === 'pending' &&
-                        'border-[#EDE6D0] bg-[#FEFAE0]/60 dark:border-border-subtle dark:bg-bg-elevated'
+                        'border-[#EDE6D0] bg-[#FEFAE0]/60 dark:border-border-subtle dark:bg-bg-elevated dark:max-lg:bg-bg-card'
                     )}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-1">
-                      <span
-                        className={cn(
-                          'inline-flex items-center min-w-0 gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold',
-                          subjStyle.bg,
-                          subjStyle.text
-                        )}
-                      >
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: subjStyle.dot }}
-                        />
-                        <span className="min-w-0 break-words">{item.subject || 'Uncategorized'}</span>
-                      </span>
+                    <div className="flex items-center justify-between gap-1">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1">
+                        <SubjectBadge subject={item.subject} badgeStyle={subjStyle} className="px-2 py-0.5 lg:text-[10px]" />
+                        {item.isTest && <Badge tone="bronze" className="px-1.5 text-[9px] uppercase lg:hidden">{workspaceLabels.review}</Badge>}
+                      </div>
 
                       <button
                         type="button"
                         onClick={() => toggleTaskStatus(item.id, item.status === 'completed' ? 'incomplete' : 'completed')}
                         aria-label={`Mark ${item.topic} ${item.status === 'completed' ? 'incomplete' : 'complete'}`}
                         className={cn(
-                          'flex size-11 xl:size-8 shrink-0 items-center justify-center rounded-full border',
+                          'relative z-10 flex size-11 xl:size-8 shrink-0 items-center justify-center rounded-full border',
                           item.status === 'completed'
                             ? 'border-[#5F6B4E] bg-[#3A422E] text-[#FEFAE0] dark:border-success-text dark:bg-success-bg dark:text-success-text'
-                            : 'border-[#C86D51] bg-[#C86D51] text-[#FEFAE0] dark:border-danger-text dark:bg-danger-bg dark:text-danger-text'
+                            : 'border-[#C86D51] bg-[#C86D51] text-[#FEFAE0] dark:border-danger-text dark:bg-danger-bg dark:text-danger-text',
+                          item.status === 'pending' &&
+                            'max-lg:border-border-subtle max-lg:bg-bg-elevated max-lg:text-text-secondary dark:max-lg:border-border-subtle dark:max-lg:bg-bg-elevated dark:max-lg:text-text-secondary'
                         )}
                       >
                         {item.status === 'completed' && <Check className="h-3 w-3" />}
-                        {item.status !== 'completed' && <X className="h-3 w-3" />}
+                        {item.status === 'pending' && <Clock className="size-3 lg:hidden" />}
+                        {item.status !== 'completed' && <X className={cn('size-3', item.status === 'pending' && 'hidden lg:block')} />}
                       </button>
                     </div>
 
-                    <p className="break-words text-sm font-semibold leading-snug xl:text-xs">
+                    <button type="button" onClick={() => onOpenSession(item)}
+                      aria-label={`Open ${item.topic} for ${col.shortDate}`}
+                      className="block w-full break-words text-left text-sm font-semibold leading-snug hover:underline after:absolute after:inset-0 after:rounded-2xl xl:text-xs">
                       {item.topic}
-                    </p>
+                    </button>
 
-                    <div className="flex flex-wrap items-center gap-1">
-                      <span className="text-[10px] font-semibold text-[#6B705C] dark:text-text-secondary">
-                        {item.status === 'completed' ? 'Complete' : 'Incomplete'}
-                      </span>
-                      <Button size="sm" variant="ghost" aria-label={`Edit ${item.topic}`} onClick={() => setEditingId(item.id)}><Pencil size={14} /></Button>
-                    </div>
+                    <p className="text-[10px] font-semibold text-[#6B705C] dark:text-text-secondary">
+                      {{ completed: 'Complete', incomplete: 'Incomplete', pending: 'Pending', holiday: 'Holiday' }[item.status]}
+                    </p>
                   </div>
                   );
                 })}
@@ -281,7 +242,5 @@ export function WeeklyPlannerModal({ open, onClose, onAddSession }: WeeklyPlanne
       </div>
     </div>
     </Modal>
-    {open && editing && <SessionEditor key={editing.id} item={editing} onClose={() => setEditingId(undefined)} />}
-    </>
   );
 }

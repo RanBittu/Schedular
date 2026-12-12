@@ -1,8 +1,8 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { saveGeminiKey } from '@/services/geminiKey';
 import { removeAccountAvatars } from '@/services/avatars';
 import { authStorageKey, supabase, type Account } from '@/services/cloud';
+import { clearAccountCache } from '@/services/accountCache';
 import { saveLocalDatabase } from '@/services/storage';
 import { connectionTimeoutMs } from '@/components/auth/WorkspaceLoading';
 
@@ -14,7 +14,7 @@ const AccountRecoveryContext = createContext<{
 } | undefined>(undefined);
 export const useAccountRecovery = () => useContext(AccountRecoveryContext);
 
-const AccountContext = createContext<(Account & { deleteAccount: () => Promise<void> }) | undefined>(undefined);
+const AccountContext = createContext<(Account & { deleteAccount: () => Promise<void>; signOut: () => Promise<void>; canCache: (userId: string) => boolean }) | undefined>(undefined);
 
 export function useAccount() {
   return useContext(AccountContext);
@@ -34,6 +34,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   }, [deleted]);
 
   const activeUser = useRef<string>();
+  const canCache = useCallback((userId: string) => activeUser.current === userId, []);
   useEffect(() => {
     if (!supabase) return;
     let active = true;
@@ -41,9 +42,8 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     const receiveSession = (next: Session | null) => {
       if (!active || (next && next.user.id === deletedUser.current)) return;
       setAuthError(undefined);
-      if (activeUser.current && activeUser.current !== next?.user.id) {
-        try { localStorage.removeItem(`scheduler_pending_v1:${activeUser.current}`); } catch { /* storage unavailable */ }
-      }
+      if (!next) clearAccountCache(undefined, activeUser.current ? authStorageKey : undefined);
+      else if (activeUser.current && activeUser.current !== next.user.id) clearAccountCache(activeUser.current);
       activeUser.current = next?.user.id;
       setSession(next);
     };
@@ -69,15 +69,21 @@ export function AccountProvider({ children }: { children: ReactNode }) {
 
   if (!supabase) return children;
   const client = supabase;
+  const signOut = async () => {
+    const { error } = await client.auth.signOut({ scope: 'local' });
+    if (error) throw error;
+    activeUser.current = undefined;
+    clearAccountCache(undefined, authStorageKey);
+    setAuthError(undefined);
+    setSession(null);
+  };
   if (!session) return <AccountStatusContext.Provider value={session === undefined ? 'loading' : 'signed-out'}>
     <AccountRecoveryContext.Provider value={{
       error: authError,
       retry: () => { setAuthError(undefined); setAuthAttempt((attempt) => attempt + 1); },
       signOut: async () => {
-        const { error } = await client.auth.signOut({ scope: 'local' });
-        if (error) { setAuthError(error.message); return; }
-        setAuthError(undefined);
-        setSession(null);
+        try { await signOut(); }
+        catch { setAuthError('Could not sign out. Try again.'); }
       },
     }}>
       {children}
@@ -95,26 +101,13 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     activeUser.current = undefined;
 
     saveLocalDatabase(null);
-    try {
-      saveGeminiKey('', userId);
-      const legacyKeyPrefix = `scheduler_custom_ai_key_v1:${userId}:`;
-      for (const key of Object.keys(localStorage)) {
-        if (key.startsWith(legacyKeyPrefix)) localStorage.removeItem(key);
-      }
-      localStorage.removeItem(`scheduler_pending_v1:${userId}`);
-      localStorage.removeItem(`scheduler_local_import_v1:${userId}`);
-      if (authStorageKey) {
-        for (const suffix of ['', '-code-verifier', '-user']) {
-          localStorage.removeItem(authStorageKey + suffix);
-        }
-      }
-    } catch { /* Storage unavailable. */ }
+    clearAccountCache(undefined, authStorageKey);
     setSession(null);
     setDeleted(true);
     void client.auth.signOut({ scope: 'local' }).catch(() => { /* Auth was removed by the RPC. */ });
   };
 
   return <AccountStatusContext.Provider value="signed-in">
-    <AccountContext.Provider value={{ client, session, deleteAccount }}>{children}</AccountContext.Provider>
+    <AccountContext.Provider value={{ client, session, deleteAccount, signOut, canCache }}>{children}</AccountContext.Provider>
   </AccountStatusContext.Provider>;
 }

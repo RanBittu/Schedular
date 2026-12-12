@@ -1,36 +1,45 @@
+import { openSearchSection, useSearchRequest } from '@/components/layout/searchNavigation';
+import { SectionHeading } from '@/components/ui/SectionHeading';
+import { DateOrderButton } from '@/components/ui/DateOrderButton';
 import { FilterDropdown } from '@/components/ui/FilterDropdown';
+import { FilterBar, FilterSearch } from '@/components/ui/FilterBar';
 import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
-import { QuickActions } from '@/components/ui/QuickActions';
+import { StatisticsPeriodPicker } from '@/components/ui/StatisticsPeriodPicker';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowUp,
   CalendarCheck2,
+  CalendarDays,
   Check,
   CheckCircle2,
   Clock,
   Palmtree,
   Pencil,
-  Search,
   Trash2,
   X,
 } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
+import { attendancePeriodOptions, attendancePeriodYear, attendanceStatistics, type AttendanceStatisticsPeriod } from '@/services/attendanceStatistics';
 import { AttendanceStatus } from '@/types/scheduler';
-import { Badge, Button, Card, Input, Modal, Select } from '@/components/ui/Primitives';
-import { formatDisplayDate, getDayName, toIsoDate } from '@/utils/dateUtils';
+import { RequiredMark, Badge, Button, Card, Input, Modal, Select } from '@/components/ui/Primitives';
+import { formatDisplayDate, getDayName, isIsoCalendarDate, toIsoDate } from '@/utils/dateUtils';
 import { cn } from '@/utils/cn';
+import './attendance.css';
 
 type AttendanceFilter = 'all' | 'present' | 'absent' | 'holiday' | 'unmarked';
+
+const statisticsPeriods = [
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'monthly', label: 'Monthly' },
+] as const;
 
 export function AttendanceView() {
   const {
     activeStudent,
     studentAttendance, useCase, workspaceLabels,
     studentStudyDays,
-    globalSearch,
     setAttendance,
     attendanceFilter,
+    today,
   } = useScheduler();
 
   const [newestFirst, setNewestFirst] = useState(false);
@@ -43,6 +52,8 @@ export function AttendanceView() {
     { value: 'unmarked', label: 'Unmarked' },
   ] as const;
   const [statusFilter, setStatusFilter] = useState<AttendanceFilter>('all');
+  const [statisticsPeriod, setStatisticsPeriod] = useState<AttendanceStatisticsPeriod>('weekly');
+  const [statisticsDate, setStatisticsDate] = useState('');
   const [quickDate, setQuickDate] = useState(toIsoDate(new Date()));
   const [quickNote, setQuickNote] = useState('');
   const [editing, setEditing] = useState<{ date: string; status: AttendanceStatus; notes: string }>();
@@ -53,7 +64,15 @@ export function AttendanceView() {
     setStatusFilter(attendanceFilter);
   }, [attendanceFilter]);
 
-  const effectiveQuery = (localSearch || globalSearch).trim().toLowerCase();
+  useSearchRequest('attendance', (request) => {
+    if (request.kind === 'section') openSearchSection(request.id);
+    if (request.kind === 'record') {
+      const record = studentAttendance.find(({ id }) => id === request.id);
+      if (record) setEditing({ date: record.date, status: record.status, notes: record.notes ?? '' });
+    }
+  });
+
+  const effectiveQuery = localSearch.trim().toLowerCase();
 
   // Merge all dates from attendanceRecords and studyDays so every scheduled date can be marked
   const mergedRows = useMemo(() => {
@@ -89,14 +108,23 @@ export function AttendanceView() {
       });
   }, [studentAttendance, studentStudyDays]);
 
-  const stats = useMemo(() => {
-    const present = studentAttendance.filter((a) => a.status === 'present').length;
-    const absent = studentAttendance.filter((a) => a.status === 'absent').length;
-    const holiday = studentAttendance.filter((a) => a.status === 'holiday').length;
-    const workingDays = present + absent;
-    const rate = workingDays > 0 ? Math.round((present / workingDays) * 100) : 0;
-    return { present, absent, holiday, workingDays, rate };
-  }, [studentAttendance]);
+  const selectedStatisticsDate = statisticsDate || today;
+  const stats = useMemo(() => attendanceStatistics(studentAttendance, statisticsPeriod, selectedStatisticsDate),
+    [studentAttendance, statisticsPeriod, selectedStatisticsDate]);
+  const statisticsTitle = useCase === 'study' ? 'Attendance statistics' : 'Check-in statistics';
+  const statisticsYear = attendancePeriodYear(statisticsPeriod, selectedStatisticsDate);
+  const currentYear = attendancePeriodYear(statisticsPeriod, today);
+  const periodOptions = useMemo(() => attendancePeriodOptions(statisticsPeriod, statisticsYear), [statisticsPeriod, statisticsYear]);
+  const yearOptions = useMemo(() => [...new Set([
+    currentYear, statisticsYear - 1, statisticsYear, statisticsYear + 1,
+    ...studentAttendance.filter(({ date }) => isIsoCalendarDate(date)).map(({ date }) => attendancePeriodYear(statisticsPeriod, date)),
+  ])].filter((year) => year > 0 && year < 10000).sort((a, b) => b - a), [currentYear, statisticsYear, studentAttendance, statisticsPeriod]);
+
+  const selectStatisticsYear = (year: number) => {
+    const index = Math.max(0, periodOptions.findIndex(({ date }) => date === stats.start));
+    const next = attendancePeriodOptions(statisticsPeriod, year);
+    setStatisticsDate(next[Math.min(index, next.length - 1)].date);
+  };
 
   const filteredRows = useMemo(() => {
     return mergedRows.filter((row) => {
@@ -119,70 +147,85 @@ export function AttendanceView() {
     setQuickNote('');
   };
 
-  const SortDirectionIcon = newestFirst ? ArrowDown : ArrowUp;
-  const dateSortButton = (
-    <button
-      type="button"
-      onClick={() => setNewestFirst((current) => !current)}
-      title={newestFirst ? 'Sort oldest first' : 'Sort newest first'}
-      className="flex w-full items-center gap-1.5 px-4 py-3.5 text-left uppercase tracking-wider hover:text-[#2B2D26] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 dark:hover:text-text-primary"
-    >
-      Date & Day
-      <SortDirectionIcon size={14} aria-hidden="true" />
-      <span className="sr-only">{newestFirst ? ' (newest first)' : ' (oldest first)'}</span>
-    </button>
-  );
+  const toggleDateOrder = () => setNewestFirst((current) => !current);
+  const dateSortButton = <DateOrderButton newestFirst={newestFirst} onToggle={toggleDateOrder} />;
 
   return (
     <div className="touch-controls space-y-5">
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#2B2D26] dark:text-text-primary">
-            {workspaceLabels.attendance}
-          </h1>
-          <p className="text-sm text-[#6B705C] dark:text-text-secondary mt-0.5">
-            {useCase === 'study' ? 'Track attendance for ' : 'Track daily check-ins for '}
-            <span className="font-semibold text-[#2B2D26] dark:text-text-primary">
-              {activeStudent.name}
-            </span>
-            .
-          </p>
+      <header className="attendance-header flex flex-wrap items-center justify-between gap-x-6 gap-y-4 rounded-[20px] border border-border-subtle p-4 sm:p-5">
+        <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+          <span className="grid size-11 shrink-0 place-items-center rounded-2xl border border-accent-primary/30 bg-bg-main/70 text-holiday-text sm:size-14">
+            <CalendarCheck2 size={23} aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="break-words text-2xl font-extrabold leading-tight tracking-tight text-text-primary sm:text-3xl">
+              {workspaceLabels.attendance}
+            </h1>
+            <p className="mt-1 break-words text-sm font-medium text-text-secondary">{activeStudent.name}</p>
+          </div>
         </div>
+        <Button id="attendance-check-in"
+          type="button"
+          className="rounded-xl px-4 font-semibold max-sm:w-full"
+          onClick={() => setAttendance(toIsoDate(new Date()), 'present')}
+        >
+          <CheckCircle2 className="size-4" aria-hidden="true" />
+          {useCase === 'study' ? 'Mark Today Present' : 'Check in Today'}
+        </Button>
+      </header>
 
-        <QuickActions>
-          <Button
-            variant="primary"
-            onClick={() => setAttendance(toIsoDate(new Date()), 'present')}
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            {useCase === 'study' ? 'Mark Today Present' : 'Check in Today'}
-          </Button>
-        </QuickActions>
-      </div>
-
-      <MetricGrid>
-        <MetricTile label={useCase === 'study' ? 'Attendance Rate' : 'Check-in Rate'} value={`${stats.rate}%`}
-          detail={useCase === 'study' ? `Target ${activeStudent.targetAttendance}%` : `${stats.workingDays} marked days`}
-          onClick={() => setStatusFilter('all')} active={statusFilter === 'all'}
-          className="bg-gradient-to-br from-[#3A422E] to-[#596344] text-[#FEFAE0] dark:from-success-bg dark:to-[#36442E]" />
-        <MetricTile label={useCase === 'study' ? 'Days Present' : 'Days Checked In'} value={stats.present}
-          onClick={() => setStatusFilter('present')} active={statusFilter === 'present'} valueClassName="text-success-text" />
-        <MetricTile label={useCase === 'study' ? 'Days Absent' : 'Missed Check-ins'} value={stats.absent}
-          onClick={() => setStatusFilter('absent')} active={statusFilter === 'absent'} valueClassName="text-danger-text" />
-        <MetricTile label="Holidays" value={stats.holiday} detail="Excluded from rate"
-          onClick={() => setStatusFilter('holiday')} active={statusFilter === 'holiday'} valueClassName="text-holiday-text" />
-      </MetricGrid>
+      <section aria-labelledby="attendance-statistics-heading" className="attendance-statistics">
+        <Card className="p-4 sm:p-5">
+          <div className="attendance-statistics-header border-b border-border-subtle pb-4">
+            <div className="min-w-0">
+              <h2 id="attendance-statistics-heading" tabIndex={-1} className="text-lg font-bold tracking-tight">{statisticsTitle}</h2>
+              <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-text-secondary sm:text-sm">
+                <CalendarDays size={15} className="shrink-0" aria-hidden="true" />
+                <span>{formatDisplayDate(stats.start)} – {formatDisplayDate(stats.end)}</span>
+              </p>
+            </div>
+            <div className="attendance-statistics-controls min-w-0">
+              <StatisticsPeriodPicker label={`${statisticsTitle} period`} value={statisticsPeriod}
+                options={statisticsPeriods} onChange={setStatisticsPeriod} className="w-full flex-nowrap p-0.5 [&>button]:flex-1" />
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2">
+                <label className="block min-w-0 text-xs font-semibold text-text-secondary">
+                  {statisticsPeriod === 'weekly' ? 'Week' : 'Month'}
+                  <Select className="mt-1 truncate" value={stats.start} onChange={(event) => setStatisticsDate(event.target.value)}>
+                    {periodOptions.map(({ date, label }) => <option key={date} value={date}>{label}</option>)}
+                  </Select>
+                </label>
+                <label className="block text-xs font-semibold text-text-secondary">
+                  Year
+                  <Select className="mt-1" value={statisticsYear} onChange={(event) => selectStatisticsYear(Number(event.target.value))}>
+                    {yearOptions.map((year) => <option key={year} value={year}>{year}</option>)}
+                  </Select>
+                </label>
+              </div>
+            </div>
+          </div>
+          <MetricGrid className="mt-4 [&>div]:rounded-xl [&>div]:bg-bg-elevated/65 [&>div]:shadow-none">
+            <MetricTile label={useCase === 'study' ? 'Attendance Rate' : 'Check-in Rate'} value={stats.rate === null ? '—' : `${stats.rate}%`}
+              icon={CalendarCheck2} tone="success"
+              detail={stats.rate === null ? 'No eligible days' : useCase === 'study' ? `Target ${activeStudent.targetAttendance}%` : `${stats.workingDays} marked days`} />
+            <MetricTile label={useCase === 'study' ? 'Days Present' : 'Days Checked In'} value={stats.present} icon={Check} tone="success" />
+            <MetricTile label={useCase === 'study' ? 'Days Absent' : 'Missed Check-ins'} value={stats.absent} icon={X} tone="danger" />
+            <MetricTile label="Holidays" value={stats.holiday} icon={Palmtree} tone="attention" detail="Excluded from rate" />
+          </MetricGrid>
+        </Card>
+      </section>
 
       {/* Quick Mark Any Date Card */}
-      <Card className="p-4">
+      <Card id="attendance-log" tabIndex={-1} className="space-y-4 p-4 sm:p-5">
+        <SectionHeading title="Log attendance" icon={CalendarCheck2} />
         <div className="flex flex-wrap items-end gap-3">
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-[#6B705C] mb-1 dark:text-text-secondary">
-              Log Any Date ({quickDate ? getDayName(quickDate) : 'Select'})
+            <label htmlFor="quick-attendance-date" className="block text-[11px] font-bold uppercase tracking-wider text-[#6B705C] mb-1 dark:text-text-secondary">
+              Log Any Date ({quickDate ? getDayName(quickDate) : 'Select'})<RequiredMark />
             </label>
             <Input
               type="date"
+              id="quick-attendance-date"
+              required
               value={quickDate}
               onChange={(e) => setQuickDate(e.target.value)}
               className="w-44"
@@ -232,54 +275,38 @@ export function AttendanceView() {
         </div>
       </Card>
 
-      {/* Filter & Search Bar */}
-      <Card className="p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-0 basis-full sm:basis-56 max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B705C] dark:text-text-secondary" />
-            <Input
-              value={localSearch}
-              onChange={(e) => setLocalSearch(e.target.value)}
-              placeholder="Search by date, subject, or note..."
-              className="pl-9 rounded-full"
-            />
-          </div>
-
-          <FilterDropdown className="w-full md:hidden" label="Status" value={statusFilter}
-            onChange={setStatusFilter} options={statusOptions} />
-          <div className="hidden flex-wrap md:flex items-center gap-1.5">
-            {statusOptions.map((pill) => (
-              <button
-                key={pill.value}
-                aria-pressed={statusFilter === pill.value}
-                type="button"
-                onClick={() => setStatusFilter(pill.value)}
-                className={cn(
-                  'rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all',
-                  statusFilter === pill.value
-                    ? 'bg-[#3A422E] text-[#FEFAE0] dark:bg-accent-primary dark:text-bg-main'
-                    : 'bg-[#FEFAE0] border border-[#E5DEC9] text-[#6B705C] hover:bg-[#FAEDCD] dark:bg-bg-elevated dark:border-border-subtle dark:text-text-secondary dark:hover:bg-border-subtle'
-                )}
-              >
-                {pill.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </Card>
+      <FilterBar>
+        <FilterSearch value={localSearch} onChange={setLocalSearch} placeholder="Date, subject, or note" />
+        <FilterDropdown className="flex-[1_1_10rem]" label="Status" value={statusFilter}
+          onChange={setStatusFilter} options={statusOptions} />
+      </FilterBar>
 
       {/* Attendance Table */}
-      <Card className="overflow-hidden">
-        <div className="border-b border-[#EDE6D0] bg-[#FAEDCD]/65 text-xs font-bold text-[#6B705C] dark:border-border-subtle dark:bg-bg-elevated dark:text-text-secondary sm:hidden">
-          {dateSortButton}
+      <Card id="attendance-history" tabIndex={-1} className="tracker-panel min-w-0 overflow-hidden">
+        <div className="flex items-center justify-between gap-2 border-b border-border-subtle px-4 py-3 sm:px-5">
+          <SectionHeading title="Attendance history" icon={CalendarCheck2}
+            detail={`${filteredRows.length} ${filteredRows.length === 1 ? 'date' : 'dates'} shown`} />
+          <Button type="button" variant="outline" size="sm" onClick={toggleDateOrder}
+            aria-label={newestFirst ? 'Newest first. Sort oldest first' : 'Oldest first. Sort newest first'}
+            className="shrink-0 whitespace-nowrap px-2.5 lg:hidden">
+            {newestFirst ? 'Newest first' : 'Oldest first'}
+          </Button>
+        </div>
+        <div className="hidden lg:block">
+          <div className="tracker-sort-mobile border-b border-[#EDE6D0] bg-[#FAEDCD]/65 text-xs font-bold text-[#6B705C] dark:border-border-subtle dark:bg-bg-elevated dark:text-text-secondary">
+            {dateSortButton}
+          </div>
         </div>
         <div className="min-w-0 overflow-x-auto">
           <table role="table" className="tracker-table w-full text-left text-sm">
             <thead role="rowgroup" className="bg-[#FAEDCD]/65 text-xs font-bold uppercase tracking-wider text-[#6B705C] border-b border-[#EDE6D0] dark:bg-bg-elevated dark:text-text-secondary dark:border-border-subtle">
               <tr role="row">
                 <th scope="col" role="columnheader" aria-sort={newestFirst ? 'descending' : 'ascending'} className="p-0">
-                  <span className="sr-only sm:hidden">Date & Day</span>
-                  <div className="hidden sm:block">{dateSortButton}</div>
+                  <span className="sr-only tracker-sort-mobile">Date & Day</span>
+                  <div className="tracker-sort-column">
+                    <span className="block px-4 py-3.5 lg:hidden">Date &amp; Day</span>
+                    <div className="hidden lg:block">{dateSortButton}</div>
+                  </div>
                 </th>
                 <th scope="col" role="columnheader" className="px-4 py-3.5">Planned Schedule</th>
                 <th scope="col" role="columnheader" className="px-4 py-3.5">{useCase === 'study' ? 'Mark Attendance' : 'Mark Check-in'}</th>
@@ -426,12 +453,12 @@ export function AttendanceView() {
                         )}
                       </td>
 
-                      <td role="cell" data-label="Actions" className="px-4 py-3.5 text-right">
+                      <td role="cell" data-wide className="px-4 py-3.5 text-right">
                         {row.status ? (
                           <div className="inline-flex flex-wrap items-center gap-1">
-                            <Button size="sm" variant="ghost" aria-label={`Edit attendance for ${formatDisplayDate(row.date)}`}
+                            <Button size="sm" variant="outline" aria-label={`Edit attendance for ${formatDisplayDate(row.date)}`}
                               onClick={() => { if (row.status) setEditing({ date: row.date, status: row.status, notes: row.notes }); }}>
-                              <Pencil size={16} />
+                              <Pencil size={16} /> Edit
                             </Button><button
                             type="button"
                             onClick={() => setAttendance(row.date, null)}

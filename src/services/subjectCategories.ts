@@ -1,13 +1,7 @@
-import type { SchedulerDatabase, StudyDayItem, SubjectCategory, TestRecord, UseCase } from '@/types/scheduler';
-import { getSubjectBadgeStyle, STANDARD_SUBJECTS } from '@/utils/gradeUtils';
+import { defaultLanguageSubject, presetForProfile, subjectsForPreset } from '@/services/syllabusPresets';
+import type { SchedulerDatabase, StudentProfile, StudyDayItem, SubjectCategory, SyllabusPresetPreferences, TestRecord, UseCase } from '@/types/scheduler';
+import { getSubjectBadgeStyle, STANDARD_SUBJECTS, subjectColors } from '@/utils/subjectColors';
 import { plainText } from '@/utils/plainText';
-
-export const subjectColors = [
-  { name: 'Sage', hex: '#6B8E4E' }, { name: 'Moss', hex: '#8D9968' },
-  { name: 'Terracotta', hex: '#C0834A' }, { name: 'Sand', hex: '#D4A373' },
-  { name: 'Olive', hex: '#7C7250' }, { name: 'Clay', hex: '#B97873' },
-  { name: 'Slate', hex: '#718C98' }, { name: 'Lilac', hex: '#9585A5' },
-];
 
 const defaultNames = {
   study: STANDARD_SUBJECTS.filter((name) => name !== 'General'),
@@ -18,14 +12,21 @@ const defaultNames = {
 
 export const subjectKey = (name: string) => name.trim().toLowerCase();
 
-function defaultsFor(mode: UseCase): SubjectCategory[] {
-  return defaultNames[mode].map((name, index) => ({
+export function isLanguageSubject(subject: Pick<SubjectCategory, 'name' | 'language'>) {
+  return subject.language ?? defaultLanguageSubject(subject.name);
+}
+
+function defaultsFor(mode: UseCase, profile?: Pick<StudentProfile, 'grade' | 'targetExam'> & SyllabusPresetPreferences): SubjectCategory[] {
+  const preset = mode === 'study' && profile ? presetForProfile(profile.grade, profile.targetExam) : undefined;
+  const names = preset ? subjectsForPreset(preset, profile).map(({ subject }) => subject) : defaultNames[mode];
+  return names.map((name, index) => ({
     id: `default:${mode}:${name}`, name, active: true, defaultFor: mode,
-    color: mode === 'study' ? getSubjectBadgeStyle(name).dot : subjectColors[index].hex,
+    color: mode === 'study' && STANDARD_SUBJECTS.some((subject) => subject === name)
+      ? getSubjectBadgeStyle(name).dot : subjectColors[index % subjectColors.length].hex,
   }));
 }
 
-function referencedNames(db: SchedulerDatabase, studentId: string) {
+function referencedNames(db: SchedulerDatabase, studentId: string, mode: UseCase) {
   const names = new Set<string>();
   const add = (records: ReadonlyArray<{ studentId: string; subject: string }>) => {
     for (const { studentId: owner, subject } of records) {
@@ -42,17 +43,20 @@ function referencedNames(db: SchedulerDatabase, studentId: string) {
       add(archive.snapshot.tests);
     }
   }
+  if (mode === 'study') {
+    for (const chapter of db.students.find(({ id }) => id === studentId)?.syllabus?.chapters ?? []) names.add(chapter.subject);
+  }
   return names;
 }
 
 export function getSubjectCatalog(db: SchedulerDatabase, studentId: string, mode: UseCase): SubjectCategory[] {
   const catalog = db.userSubjects?.[studentId] ?? [
-    ...defaultsFor(mode),
+    ...defaultsFor(mode, db.students.find(({ id }) => id === studentId)),
     { id: 'default:general', name: 'General', color: '#6B705C', active: true },
   ];
   const known = new Set(catalog.map(({ name }) => subjectKey(name)));
   const discovered: SubjectCategory[] = [];
-  for (const name of referencedNames(db, studentId)) {
+  for (const name of referencedNames(db, studentId, mode)) {
     const key = subjectKey(name);
     if (known.has(key)) continue;
     known.add(key);
@@ -61,8 +65,9 @@ export function getSubjectCatalog(db: SchedulerDatabase, studentId: string, mode
   return [...catalog, ...discovered];
 }
 
-export function restoreSubjectDefaults(catalog: SubjectCategory[], mode: UseCase, reset = true) {
-  const defaults = defaultsFor(mode);
+export function restoreSubjectDefaults(catalog: SubjectCategory[], mode: UseCase, reset = true,
+  profile?: Pick<StudentProfile, 'grade' | 'targetExam'> & SyllabusPresetPreferences) {
+  const defaults = defaultsFor(mode, profile);
   const matches = (category: SubjectCategory) => defaults.some(({ name }) => subjectKey(name) === subjectKey(category.name));
   if (!reset) {
     const additions = defaults.filter(({ name }) => !catalog.some((category) => subjectKey(category.name) === subjectKey(name)));
@@ -76,7 +81,7 @@ export function restoreSubjectDefaults(catalog: SubjectCategory[], mode: UseCase
     const prior = catalog.find(({ name }) => subjectKey(name) === subjectKey(item.name));
     let id = prior?.id ?? item.id;
     while (!prior && catalog.some((category) => category.id === id)) id = `restored:${id}`;
-    return { ...item, id, name: prior?.name ?? item.name, code: prior?.code };
+    return { ...item, id, name: prior?.name ?? item.name, code: prior?.code, language: prior?.language };
   });
   return [...restored, ...catalog.filter((category) => !matches(category))];
 }
@@ -87,7 +92,7 @@ export function availableCategories(catalog: SubjectCategory[], mode: UseCase, r
 }
 
 export function getWorkspaceCategories(db: SchedulerDatabase, studentId: string, mode: UseCase) {
-  return availableCategories(getSubjectCatalog(db, studentId, mode), mode, new Set([...referencedNames(db, studentId)].map(subjectKey)));
+  return availableCategories(getSubjectCatalog(db, studentId, mode), mode, new Set([...referencedNames(db, studentId, mode)].map(subjectKey)));
 }
 
 export function normalizeCategoryName(value: string) {
@@ -104,7 +109,8 @@ export type SubjectAction =
 export function countSubjectLinks(db: SchedulerDatabase, studentId: string, name: string) {
   const key = subjectKey(name);
   const matches = (entry: { studentId: string; subject: string }) => entry.studentId === studentId && subjectKey(entry.subject) === key;
-  const archives = db.students.find(({ id }) => id === studentId)?.archivedPlanners ?? [];
+  const student = db.students.find(({ id }) => id === studentId);
+  const archives = student?.archivedPlanners ?? [];
   const countPlanner = (days: StudyDayItem[], tests: TestRecord[]) => {
     const linkedDays = new Set(days.filter(matches).map(({ id }) => id));
     const linkedTests = tests.filter((test) => matches(test) ||
@@ -113,6 +119,7 @@ export function countSubjectLinks(db: SchedulerDatabase, studentId: string, name
   };
   return countPlanner(db.studyDays, db.tests) + (db.todos ?? []).filter(matches).length
     + (db.focusSessions ?? []).filter(matches).length
+    + (student?.syllabus?.chapters.filter((chapter) => subjectKey(chapter.subject) === key).length ?? 0)
     + archives.reduce((count, { snapshot }) => count + (snapshot ? countPlanner(snapshot.studyDays, snapshot.tests) : 0), 0);
 }
 
@@ -144,10 +151,16 @@ export function rewriteSubjectReferences(db: SchedulerDatabase, studentId: strin
     focusSessions: rewrite(db.focusSessions ?? []),
     students: db.students.map((student) => student.id !== studentId ? student : {
       ...student,
+      syllabus: student.syllabus && {
+        ...student.syllabus,
+        chapters: student.syllabus.chapters.flatMap((chapter) => subjectKey(chapter.subject) !== key ? [chapter]
+          : name === undefined ? [] : [{ ...chapter, subject: name }]),
+      },
       archivedPlanners: student.archivedPlanners?.map((archive) => {
         if (!archive.snapshot) return archive;
         const changed = rewritePlanner(archive.snapshot.studyDays, archive.snapshot.tests);
-        return { ...archive, studyDaysCount: changed.studyDays.length, testsCount: changed.tests.length, snapshot: { ...archive.snapshot, ...changed } };
+        return { ...archive, studyDaysCount: changed.studyDays.filter((day) => !day.timetable?.skipped).length,
+          testsCount: changed.tests.length, snapshot: { ...archive.snapshot, ...changed } };
       }),
     }),
   };
@@ -157,7 +170,7 @@ export function updateSubjectCatalog(db: SchedulerDatabase, studentId: string, m
   let catalog = getSubjectCatalog(db, studentId, mode);
   let next = db;
   if (action.type === 'restore') {
-    catalog = restoreSubjectDefaults(catalog, mode);
+    catalog = restoreSubjectDefaults(catalog, mode, true, db.students.find(({ id }) => id === studentId));
   } else {
     const id = action.type === 'save' ? action.category.id : action.id;
     const index = catalog.findIndex((category) => category.id === id);

@@ -7,21 +7,25 @@ Use the **SQL Editor** for the intended Supabase project. On a fresh database, r
 1. [Base workspace schema](supabase/migrations/20261128000000_scheduler.sql) creates the workspace tables and RPCs and adds profile changes to the Realtime publication when available.
 2. [Account security](supabase/migrations/20261128000100_account_security.sql) adds case-insensitive email uniqueness and owner-only RLS. It renames the schedule and score tables in place. The migration rolls back if profile emails are missing or conflict. It also restricts access to any legacy shared workspace backup and strips Gemini keys from its JSON payload.
 3. [Account preferences](supabase/migrations/20261128000200_account_preferences.sql) installs the authenticated `delete_user_account()` RPC. It deletes only the calling account and cascades through its workspace and credentials. It also removes that account’s rows from a legacy backup that uses a UUID `user_id` column. Shared backups without that column remain an administrator responsibility.
-4. [Browser-only Gemini](supabase/migrations/20261129000000_browser_only_gemini.sql) drops the temporary plaintext Gemini table created by step 3. Complete both steps before publishing the build.
+4. [Retire the temporary credentials table](supabase/migrations/20261129000000_browser_only_gemini.sql) drops the temporary plaintext Gemini table created by step 3. Complete both steps before publishing the build.
 5. [Workspace profiles and avatars](supabase/migrations/20261129000100_workspace_profiles.sql) adds the profile workspace mode and creates the private `avatars` bucket. Category lists and avatar references use the existing owner-scoped workspace RPC. Apply this migration before deploying the new avatar upload flow.
 6. [Avatar uploads](supabase/migrations/20261129000200_avatar_uploads.sql) creates or configures the `avatars` bucket and installs the owner-folder policies for upload, upsert, read, and delete. It exposes the active avatar through `profiles.avatar_url`, derived from the existing workspace RPC data.
 7. [Feedback inbox](supabase/migrations/20261129000300_feedback.sql) installs public form submission and owner-only reading and status changes.
 8. [Abuse limits](supabase/migrations/20261129000400_abuse_limits.sql) caps public feedback at 100 submissions per rolling hour and shared Gemini use at 12 upstream requests per account per rolling hour and 120 requests sitewide per rolling day. It also ensures avatar storage is private.
+9. [Workspace credential cleanup](supabase/migrations/20261204000000_remove_legacy_workspace_keys.sql) removes legacy credential fields from workspace settings and rejects new writes containing those fields.
+
+10. [Profile limit](supabase/migrations/20261205000000_limit_profiles_per_account.sql) caps each account at five profiles.
+11. [Revision Tracker](supabase/migrations/20261205000100_revision_tracker.sql) adds owner-scoped plans and checklist rows to the workspace RPC transaction.
 
 Use `supabase db push` for unapplied migrations if you manage migration history with the CLI. If you run SQL manually and also use the CLI, reconcile the migration history before running `db push`. Apply pending migrations before publishing the build.
 
-In **Table Editor**, verify that RLS is enabled for `profiles`, `student_profiles`, `planners`, `schedule_items`, `attendance`, `test_scores`, `todos`, and `focus_sessions`. Reads are scoped to the account. Planner writes go through the authenticated RPC so they all use the same revision lock. Direct profile inserts are limited to the caller’s `user_id`.
+In **Table Editor**, verify that RLS is enabled for `profiles`, `student_profiles`, `planners`, `schedule_items`, `attendance`, `test_scores`, `todos`, `focus_sessions`, `revision_plans`, and `revision_items`. Reads are scoped to the account. Planner writes go through the authenticated RPC so they all use the same revision lock. Direct profile inserts are limited to the caller’s `user_id`.
 
-## Configure timetable imports
+## Retained schedule extraction backend
 
-To offer shared imports, set `GEMINI_API_KEY` in Supabase Edge Function secrets and deploy with `supabase functions deploy schedule-ai`. The frontend can still import with a personal key when the shared key is absent. For the local `npm run dev` proxy, set `GEMINI_API_KEY` in the project’s `.env` file. Use the unprefixed name for both environments.
+The `schedule-ai` Edge Function and loopback-only Vite proxy are disabled by default. To enable the hosted backend for an authorized integration, set `SCHEDULER_ENABLE_SCHEDULE_IMPORT=true` and `GEMINI_API_KEY` in Supabase Edge Function secrets. The hosted function requires a registered user’s token and enforces the quota in the abuse-limits migration. It sends the uploaded document to Google Gemini for extraction. For local backend testing, use the same two unprefixed variables in the project’s ignored `.env` file.
 
-Users can supply their own Gemini key from Settings or PDF Import. The key stays in their browser and takes precedence over the deployment key. Scheduler sends the original file inline to Google Gemini and retries temporary overload or rate-limit responses across the configured models. [Gemini document understanding](https://ai.google.dev/gemini-api/docs/document-processing)
+For Revision Tracker PDF and image extraction in a local Supabase Functions environment, set `SCHEDULER_ENABLE_SYLLABUS_IMPORT=true` and `GEMINI_API_KEY` in the Edge Function environment. The syllabus mode uses the same authentication, size limits and shared quota. It has its own enable flag, so it can run while timetable extraction is disabled.
 
 ## Configure sign-in
 
@@ -70,6 +74,6 @@ The Scheduler production build falls back to the public project pair in `netlify
 2. Run `npm ci` if dependencies need to be installed, then `npm run build`. Confirm that `dist/` contains `index.html`, `_redirects`, and `_headers`. The redirect serves the SPA on nested routes. The response headers suppress referrer data, prevent framing, disable content-type sniffing, and limit executable scripts.
 3. In Netlify, open your existing project and select **Deploys**. Drag the updated **`dist` folder** onto the manual deploy dropzone on that page. Wait for it to publish at the existing URL. Netlify's environment variable settings affect Netlify-hosted builds. For a manual upload, change the local values and rebuild whenever the Supabase configuration changes. [Netlify manual deploys](https://docs.netlify.com/deploy/create-deploys/#drag-and-drop)
 4. At the live URL, use two disposable test accounts to check signup, sign-out, and workspace isolation. Verify delivery to an address outside your Supabase team when email confirmation is enabled, and test Google if configured.
-5. Refresh a nested URL and check that the security headers are returned. Import a timetable PDF, review the returned rows, and check that they sync. Use a disposable account to verify deletion from Settings and confirm the other account’s data remains available.
+5. Refresh a nested URL and check that the security headers are returned. Add a planner session and check that it syncs. Use a disposable account to verify deletion from Settings and confirm the other account’s data remains available.
 
-The authenticated planner and pending edits are scoped to the account. Signing out clears that account’s pending local cache. An existing device-only planner can still be imported explicitly.
+The authenticated planner and pending edits are scoped to the account. Signing out clears that account’s pending local cache. An existing device-only planner can still be imported explicitly. Apply the [profile limit migration](supabase/migrations/20261205000000_limit_profiles_per_account.sql) to enforce the five-profile limit on cloud writes. Existing profiles are retained. Local imports require room for the profiles being added.

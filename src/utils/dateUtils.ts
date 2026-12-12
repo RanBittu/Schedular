@@ -23,6 +23,11 @@ export function addDays(base: Date, days: number): Date {
   return copy;
 }
 
+export function shiftIsoDate(isoDate: string, days: number): string {
+  const parsed = new Date(`${isoDate}T12:00:00`);
+  return toIsoDate(addDays(Number.isNaN(parsed.getTime()) ? new Date() : parsed, days));
+}
+
 export function getDayName(isoDate: string): string {
   const parsed = new Date(`${isoDate}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) return 'Monday';
@@ -35,23 +40,20 @@ export function getShortDayName(isoDate: string): string {
   return SHORT_DAY_NAMES[parsed.getDay()];
 }
 
-export function formatDisplayDate(isoDate: string): string {
+const displayDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+
+function formatIsoDate(isoDate: string, formatter: Intl.DateTimeFormat) {
   const parsed = new Date(`${isoDate}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) return isoDate;
-  return parsed.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
+  return Number.isNaN(parsed.getTime()) ? isoDate : formatter.format(parsed);
+}
+
+export function formatDisplayDate(isoDate: string): string {
+  return formatIsoDate(isoDate, displayDate);
 }
 
 export function formatShortDate(isoDate: string): string {
-  const parsed = new Date(`${isoDate}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) return isoDate;
-  return parsed.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-  });
+  return formatIsoDate(isoDate, shortDate);
 }
 
 /**

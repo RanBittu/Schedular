@@ -1,8 +1,10 @@
+import { isReviewUseCase } from '@/services/workspaceModes';
 import { getWorkspacePages } from './workspacePages';
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { WorkspaceLoading } from '@/components/auth/WorkspaceLoading';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Sidebar } from '@/components/layout/Sidebar';
+import { MobileNavigation } from './MobileNavigation';
 import { TopBar } from '@/components/layout/TopBar';
 import { PlannerView, type SessionRequest } from '@/components/planner/PlannerView';
 import { WeeklyPlannerModal } from '@/components/planner/WeeklyPlannerView';
@@ -12,27 +14,70 @@ import { ReviewTrackerView } from '@/components/tests/ReviewTrackerView';
 import { TestTrackerView } from '@/components/tests/TestTrackerView';
 import { TodoView } from '@/components/todos/TodoView';
 import { SettingsView } from '@/components/settings/SettingsView';
+import { timetableDays } from '@/services/timetable';
+import { timetableFor, timetableModeFor } from '@/services/timetableModes';
+import type { StudyDayItem } from '@/types/scheduler';
+import { getDayName } from '@/utils/dateUtils';
+
+import { SearchNavigationContext, type SearchRequest } from './searchNavigation';
 
 const DashboardView = lazy(async () => ({
   default: (await import('@/components/dashboard/DashboardView')).DashboardView,
 }));
 
-const PdfImportModal = lazy(async () => ({
-  default: (await import('@/components/planner/PdfImportModal')).PdfImportModal,
-}));
+const AppChangesLog = lazy(() => import('./AppChangesLog'));
+
+const SyllabusView = lazy(() => import('@/components/syllabus/SyllabusView'));
+const TimetableView = lazy(() => import('@/components/timetable/TimetableView'));
 
 const UserGuideView = lazy(async () => ({
   default: (await import('@/components/layout/UserGuideView')).UserGuideView,
 }));
 
 export function SchedulerShell() {
-  const { activeStudent, activeView, setActiveView, plannerModes, pdfEnabled, workspaceLabels, useCase } = useScheduler();
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const { activeStudent, activeView, setActiveView, plannerModes, hasAcademicTracking, useCase, isViewAvailable } = useScheduler();
+  const contentScroll = useRef<HTMLDivElement>(null);
+  const mainContent = useRef<HTMLElement>(null);
+  const previousView = useRef(activeView);
+  const lastWorkspaceView = useRef(activeView);
+  const settingsOpen = activeView === 'settings';
+  const [changesOpen, setChangesOpen] = useState(false);
   const [weeklyPlannerOpen, setWeeklyPlannerOpen] = useState(false);
   const [sessionRequest, setSessionRequest] = useState<SessionRequest | null>(null);
-  const [importToast, setImportToast] = useState<string | null>(null);
   const clearSessionRequest = useCallback(() => setSessionRequest(null), []);
+  const openChanges = () => setChangesOpen(true);
+  const openWeeklyPlanner = () => setWeeklyPlannerOpen(true);
+  const [searchRequest, setSearchRequest] = useState<SearchRequest | null>(null);
+  const completeSearchRequest = useCallback((request: SearchRequest) => {
+    setSearchRequest((current) => current === request ? null : current);
+  }, []);
+  const openDestination = (destination: { view: typeof activeView } | SearchRequest) => {
+    setActiveView(destination.view);
+    if ('kind' in destination) setSearchRequest(destination);
+    else {
+      setSearchRequest(null);
+      mainContent.current?.focus({ preventScroll: true });
+      contentScroll.current?.scrollTo(0, 0);
+    }
+  };
+
+  const openWeeklyDate = (date: string, view: 'planner' | 'timetable' = 'planner') => {
+    setWeeklyPlannerOpen(false);
+    contentScroll.current?.scrollTo(0, 0);
+    openDestination({ view, kind: 'date', date });
+  };
+
+  const openWeeklySession = ({ date, timetable }: StudyDayItem) => {
+    if (timetable && isViewAvailable('timetable')) {
+      const mode = timetableModeFor(useCase);
+      const weekday = getDayName(timetable.date);
+      if (timetable.mode === mode && timetableDays(timetableFor(activeStudent.timetable, mode)).some((day) => day === weekday)) {
+        openWeeklyDate(timetable.date, 'timetable');
+        return;
+      }
+    }
+    openWeeklyDate(date);
+  };
 
   const addWeeklySession = (date: string, subject: string) => {
     setSessionRequest({ date, subject });
@@ -40,97 +85,90 @@ export function SchedulerShell() {
     setActiveView('planner');
   };
 
-  useEffect(() => { setMobileSidebarOpen(false); }, [activeView]);
-  const pageTitle = getWorkspacePages(useCase, plannerModes, pdfEnabled).find(({ id }) => id === activeView)?.label;
+  useLayoutEffect(() => {
+    const leavingSettings = previousView.current === 'settings' && activeView !== 'settings';
+    const viewChanged = previousView.current !== activeView;
+    previousView.current = activeView;
+    if (activeView !== 'settings') lastWorkspaceView.current = activeView;
+    const mobile = window.matchMedia('(width < 1024px)').matches;
+    if (mobile || settingsOpen || leavingSettings) contentScroll.current?.scrollTo(0, 0);
+    if (leavingSettings) mainContent.current?.focus({ preventScroll: true });
+    if (!mobile) return;
+    if (!viewChanged || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const transition = mainContent.current?.animate(
+      [{ opacity: .8, transform: 'translateY(6px)' }, { opacity: 1, transform: 'translateY(0)' }],
+      { duration: 200, easing: 'cubic-bezier(.2, .75, .25, 1)' },
+    );
+    return () => transition?.cancel();
+  }, [activeView, settingsOpen]);
+  const pageTitle = getWorkspacePages(useCase, plannerModes, hasAcademicTracking, activeStudent.hiddenWorkspaceViews).find(({ id }) => id === activeView)?.label;
   useEffect(() => {
     if (pageTitle) document.title = `${pageTitle} | Scheduler`;
     return () => { document.title = 'Scheduler'; };
   }, [pageTitle]);
 
-  useEffect(() => {
-    const desktop = window.matchMedia('(min-width: 1024px)');
-    const closeOnDesktop = () => { if (desktop.matches) setMobileSidebarOpen(false); };
-    desktop.addEventListener('change', closeOnDesktop);
-    return () => desktop.removeEventListener('change', closeOnDesktop);
-  }, []);
-
-  useEffect(() => {
-    if (!importToast) return;
-    const timer = window.setTimeout(() => setImportToast(null), 6000);
-    return () => window.clearTimeout(timer);
-  }, [importToast]);
-
-  const handleImported = (summary: { addedDays: number; addedTests: number; skippedDays: number }) => {
-    setImportToast(
-      useCase === 'study' ? `Imported ${summary.addedDays} study ${
-        summary.addedDays === 1 ? 'day' : 'days'
-      } and synced ${summary.addedTests} ${
-        summary.addedTests === 1 ? 'test' : 'tests'
-      } to Test Tracker.${summary.skippedDays ? ` Skipped ${summary.skippedDays} existing schedule rows.` : ''}`
-        : `Imported ${summary.addedDays} schedule entries and ${summary.addedTests} ${workspaceLabels.review.toLowerCase()} items. ${summary.skippedDays} skipped.`
-    );
-    if (plannerModes.includes('planner')) setActiveView('planner');
-  };
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-[#FEFAE0] text-[#2B2D26] dark:bg-bg-main dark:text-text-primary">
-      <Sidebar
-        mobileOpen={mobileSidebarOpen}
-        onCloseMobile={() => setMobileSidebarOpen(false)}
-        onOpenPdfImport={() => setPdfModalOpen(true)}
-      />
+    <SearchNavigationContext.Provider value={{ request: searchRequest, complete: completeSearchRequest }}>
+      <div className="mobile-app flex h-dvh overflow-hidden bg-[#FEFAE0] text-[#2B2D26] dark:bg-bg-main dark:text-text-primary">
+        {!settingsOpen && <Sidebar />}
 
-      <div className="flex flex-1 flex-col min-w-0 h-full overflow-hidden">
-        <TopBar
-          mobileSidebarOpen={mobileSidebarOpen}
-          onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
-          onOpenPdfImport={() => setPdfModalOpen(true)}
-        />
+        <div className="flex flex-1 flex-col min-w-0 h-full overflow-hidden">
+          {!settingsOpen && <TopBar changesOpen={changesOpen} onOpenChanges={openChanges}
+            onOpenWeeklyPlanner={openWeeklyPlanner} onSearchNavigate={openDestination} />}
 
-        <div className="flex-1 overflow-y-auto">
-          <main className="px-3 py-4 sm:px-7 sm:py-6 max-w-[1440px] w-full mx-auto">
-            {importToast && !plannerModes.includes('planner') && (
-              <p role="status" className="mb-4 rounded-xl bg-success-bg p-3 text-sm font-medium text-success-text">{importToast}</p>
-            )}
-            {activeView === 'dashboard' && (
-              <Suspense fallback={<div className="fixed inset-0 z-30"><WorkspaceLoading /></div>}>
-                <DashboardView
-                  onOpenPdfImport={() => setPdfModalOpen(true)}
-                  onOpenWeeklyPlanner={() => setWeeklyPlannerOpen(true)}
-                  onAddSession={addWeeklySession}
+          <div ref={contentScroll} className="min-h-0 flex-1 overflow-y-auto">
+            <main ref={mainContent} tabIndex={-1} className={settingsOpen ? 'min-h-full lg:h-full' : 'px-3 py-4 sm:px-7 sm:py-6 max-w-[1440px] w-full mx-auto'}>
+              {activeView === 'dashboard' && (
+                <Suspense fallback={<div className="fixed inset-0 z-30"><WorkspaceLoading /></div>}>
+                  <DashboardView
+                    onOpenWeeklyPlanner={openWeeklyPlanner}
+                    onAddSession={addWeeklySession}
+                    onOpenSession={openWeeklySession}
+                  />
+                </Suspense>
+              )}
+              {activeView === 'planner' && (
+                <PlannerView
+                  onOpenWeeklyPlanner={openWeeklyPlanner}
+                  sessionRequest={sessionRequest}
+                  onSessionRequestHandled={clearSessionRequest}
                 />
-              </Suspense>
-            )}
-            {activeView === 'planner' && (
-              <PlannerView
-                onOpenPdfImport={() => setPdfModalOpen(true)}
-                onOpenWeeklyPlanner={() => setWeeklyPlannerOpen(true)}
-                sessionRequest={sessionRequest}
-                onSessionRequestHandled={clearSessionRequest}
-                importToast={importToast}
-              />
-            )}
-            {activeView === 'todos' && <TodoView key={`todos:${activeStudent.id}`} />}
-            <FocusTimerView key={`focus:${activeStudent.id}`} visible={activeView === 'focus'} />
-            {activeView === 'attendance' && <AttendanceView key={`attendance:${activeStudent.id}`} />}
-            {activeView === 'tests' && (useCase === 'work' || useCase === 'custom' ? <ReviewTrackerView /> : <TestTrackerView />)}
-            {activeView === 'settings' && <SettingsView key={`settings:${activeStudent.id}`} onOpenPdfImport={() => setPdfModalOpen(true)} />}
-            {activeView === 'guide' && (
-              <Suspense fallback={<p role="status" className="text-sm text-text-secondary">Opening User Guide…</p>}>
-                <UserGuideView />
-              </Suspense>
-            )}
-          </main>
+              )}
+              {activeView === 'todos' && <TodoView key={`todos:${activeStudent.id}`} />}
+              {activeView === 'syllabus' && useCase === 'study' && <Suspense fallback={<p role="status">Opening Syllabus Tracker…</p>}>
+                <SyllabusView key={activeStudent.id} />
+              </Suspense>}
+              {activeView === 'timetable' && <Suspense fallback={<p role="status">Opening Timetable Studio…</p>}>
+                <TimetableView key={activeStudent.id + useCase} />
+              </Suspense>}
+              <FocusTimerView key={`focus:${activeStudent.id}`} visible={activeView === 'focus'} />
+              {activeView === 'attendance' && <AttendanceView key={`attendance:${activeStudent.id}`} />}
+              {activeView === 'tests' && (isReviewUseCase(useCase)
+                ? <ReviewTrackerView key={activeStudent.id} /> : <TestTrackerView key={activeStudent.id} />)}
+              {activeView === 'settings' && (
+                <SettingsView key={`settings:${activeStudent.id}`} onBack={() =>
+                  setActiveView(lastWorkspaceView.current !== 'settings' && isViewAvailable(lastWorkspaceView.current)
+                    ? lastWorkspaceView.current : 'dashboard')} />
+              )}
+              {activeView === 'guide' && (
+                <Suspense fallback={<p role="status" className="text-sm text-text-secondary">Opening User Guide…</p>}>
+                  <UserGuideView onOpenWeeklyPlanner={openWeeklyPlanner} />
+                </Suspense>
+              )}
+            </main>
+          </div>
+          {!settingsOpen && <MobileNavigation onOpenChanges={openChanges} />}
         </div>
-      </div>
 
-      {pdfModalOpen && pdfEnabled && (
-        <Suspense fallback={<p role="status" className="fixed bottom-4 right-4 z-50 rounded-xl bg-bg-card p-3 text-sm text-text-primary">Opening PDF import…</p>}>
-          <PdfImportModal open onClose={() => setPdfModalOpen(false)} onImported={handleImported} />
-        </Suspense>
-      )}
-      <WeeklyPlannerModal open={weeklyPlannerOpen && plannerModes.includes('planner')}
-        onClose={() => setWeeklyPlannerOpen(false)} onAddSession={addWeeklySession} />
-    </div>
+        {changesOpen && <Suspense fallback={<p role="status" className="sr-only">Opening App Changes Log…</p>}>
+          <AppChangesLog onClose={() => setChangesOpen(false)} />
+        </Suspense>}
+        <WeeklyPlannerModal open={weeklyPlannerOpen && plannerModes.includes('planner')}
+          onClose={() => setWeeklyPlannerOpen(false)} onAddSession={addWeeklySession}
+          onOpenDate={openWeeklyDate} onOpenSession={openWeeklySession} />
+      </div>
+    </SearchNavigationContext.Provider>
   );
 }

@@ -1,4 +1,4 @@
-import { defaultSettings } from '@/services/workspaceDefaults';
+import { workspaceSettings } from '@/services/workspaceDefaults';
 import { SchedulerDatabase } from '@/types/scheduler';
 
 const STORAGE_KEY = 'scheduler_app_db_v1';
@@ -7,8 +7,10 @@ export function loadLocalDatabase(): SchedulerDatabase | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<SchedulerDatabase>;
-    if (!Array.isArray(parsed?.students) || !parsed.students.length ||
+    const parsed = JSON.parse(raw) as Partial<SchedulerDatabase> | null;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+        !Array.isArray(parsed.students) || !parsed.students.length ||
+        !parsed.students.every((s) => s && typeof s === 'object' && typeof s.id === 'string' && !['__proto__', 'constructor', 'prototype'].includes(s.id)) ||
         !Array.isArray(parsed.studyDays) || !Array.isArray(parsed.tests)) return null;
 
     // Migrate legacy studyDays statuses ('present'/'absent' -> 'completed'/'incomplete')
@@ -47,10 +49,12 @@ export function loadLocalDatabase(): SchedulerDatabase | null {
       studyDays: migratedStudyDays,
       attendanceRecords,
       tests: parsed.tests,
+      revisionPlans: Array.isArray(parsed.revisionPlans) ? parsed.revisionPlans : [],
+      revisionItems: Array.isArray(parsed.revisionItems) ? parsed.revisionItems : [],
       todos: Array.isArray(parsed.todos) ? parsed.todos : [],
       theme: parsed.theme === 'dark' || parsed.theme === 'light' ? parsed.theme : undefined,
       focusSessions: Array.isArray(parsed.focusSessions) ? parsed.focusSessions : [],
-      settings: { ...defaultSettings, ...(parsed.settings ?? {}) },
+      settings: workspaceSettings(parsed.settings),
     };
   } catch {
     return null;
@@ -59,7 +63,7 @@ export function loadLocalDatabase(): SchedulerDatabase | null {
 
 export function saveLocalDatabase(db: SchedulerDatabase | null): void {
   try {
-    if (db) localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+    if (db) localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...db, settings: workspaceSettings(db.settings) }));
     else localStorage.removeItem(STORAGE_KEY);
   } catch {
     console.warn('Failed to persist Scheduler data to localStorage.');

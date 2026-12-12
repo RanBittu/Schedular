@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Camera, Cat, Coffee, Flower2, Ghost, Leaf, Mountain, Orbit, Sprout, Sun, Bot } from 'lucide-react';
 import { useAccount } from '@/store/AccountContext';
-import { avatarBucket, ownAvatarPath, saveAvatarPhoto } from '@/services/avatars';
+import { avatarBucket, isAvatarDataUrl, isRasterAvatar, ownAvatarPath, saveAvatarPhoto } from '@/services/avatars';
 import { Button, Modal } from '@/components/ui/Primitives';
 import { cn } from '@/utils/cn';
 
@@ -32,7 +32,7 @@ export function ProfileAvatar({ avatar, initials, background, className }: {
   const client = account?.client;
   const accountId = account?.session.user.id;
   const illustration = illustrations.find(({ id }) => id === avatar);
-  const local = typeof avatar === 'string' && /^data:image\/(webp|jpeg|png);base64,/.test(avatar) ? avatar : undefined;
+  const local = typeof avatar === 'string' && isAvatarDataUrl(avatar) ? avatar : undefined;
   const cloud = typeof avatar === 'string' && accountId ? ownAvatarPath(avatar, accountId) : undefined;
   const [failedSource, setFailedSource] = useState<string>();
   const [photo, setPhoto] = useState<{ source: Blob | string; url: string }>();
@@ -42,14 +42,14 @@ export function ProfileAvatar({ avatar, initials, background, className }: {
     if (!(avatar instanceof Blob) && (!client || !cloud)) return;
     let active = true;
     let url: string | undefined;
-    const show = (blob: Blob, source: Blob | string) => {
-      if (!active) return;
+    const show = async (blob: Blob, source: Blob | string) => {
+      if (!(await isRasterAvatar(blob, 1024 * 1024)) || !active) return;
       url = URL.createObjectURL(blob);
       setPhoto({ source, url });
     };
-    if (avatar instanceof Blob) show(avatar, avatar);
+    if (avatar instanceof Blob) void show(avatar, avatar).catch(() => { /* Keep the initials visible. */ });
     else if (client && cloud && typeof avatar === 'string') void client.storage.from(avatarBucket).download(cloud).then(({ data }) => {
-      if (data && ['image/webp', 'image/jpeg', 'image/png'].includes(data.type)) show(data, avatar);
+      if (data) return show(data, avatar);
     }).catch(() => { /* Keep the initials visible. */ });
     return () => { active = false; if (url) URL.revokeObjectURL(url); };
   }, [avatar, client, cloud]);
@@ -87,19 +87,22 @@ export function AvatarPicker({ value, onChange, initials, background }: {
   const load = async (file?: File) => {
     if (!file) return;
     setError('');
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
-      setError('Choose a PNG, JPG, or WebP photo up to 5 MB.');
-      return;
-    }
     setPreparing(true);
-    const url = URL.createObjectURL(file);
-    previewUrl.current = url;
-    const element = new Image();
-    element.src = url;
+    let url: string | undefined;
     try {
+      if (!(await isRasterAvatar(file, 5 * 1024 * 1024))) {
+        setError('Choose a valid PNG, JPG, or WebP photo up to 5 MB.');
+        return;
+      }
+      url = URL.createObjectURL(file);
+      previewUrl.current = url;
+      const element = new Image();
+      element.src = url;
       await element.decode();
       if (previewUrl.current !== url) return;
-      if (!element.naturalWidth || !element.naturalHeight) throw new Error('Image is empty');
+      if (!element.naturalWidth || !element.naturalHeight || element.naturalWidth * element.naturalHeight > 40_000_000) {
+        throw new Error('Image dimensions are unsupported.');
+      }
       setZoom(1);
       setPosition({ x: 50, y: 50 });
       setImage({ element, url });

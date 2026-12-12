@@ -1,3 +1,7 @@
+import type { RevisionItem, RevisionLink, RevisionPlan } from './revision';
+import type { Syllabus, SyllabusLink } from './syllabus';
+import type { TimetableMode, WeeklyTimetable } from './timetable';
+
 export type TaskCompletionStatus = 'pending' | 'completed' | 'incomplete' | 'holiday';
 
 export type AttendanceStatus = 'present' | 'absent' | 'holiday';
@@ -7,10 +11,15 @@ export type ActiveView =
   | 'planner'
   | 'todos'
   | 'focus'
+  | 'timetable'
+  | 'syllabus'
   | 'attendance'
   | 'tests'
   | 'settings'
   | 'guide';
+
+export type OptionalWorkspaceView = 'syllabus' | 'timetable' | 'focus' | 'attendance' | 'tests';
+export type MobileShortcut = Exclude<ActiveView, 'settings'>;
 
 export type SubjectName =
   | 'Maths'
@@ -43,10 +52,20 @@ export interface SubjectCategory {
   color: string;
   active: boolean;
   code?: string;
+  language?: boolean;
   defaultFor?: UseCase;
 }
 
-export interface StudentProfile {
+export interface Class10CoursePreferences {
+  class10HindiCourse?: 'a' | 'b';
+  class10EnglishCourse?: 'language-literature' | 'communicative';
+}
+
+export interface SyllabusPresetPreferences extends Class10CoursePreferences {
+  presetSubjectSelections?: Record<string, string[]>;
+}
+
+export interface StudentProfile extends SyllabusPresetPreferences {
   id: string;
   name: string;
   grade: string;
@@ -62,11 +81,24 @@ export interface StudentProfile {
   targetScore?: number;
   targetExam?: string;
   plannerModes?: PlannerMode[];
-  needsFirstPdfImport?: boolean;
+  hiddenWorkspaceViews?: OptionalWorkspaceView[];
+  mobileShortcuts?: MobileShortcut[];
   batch?: string;
   school?: string;
   plannerName?: string;
   archivedPlanners?: ArchivedPlannerSummary[];
+  timetable?: WeeklyTimetable;
+  syllabus?: Syllabus;
+}
+
+export interface TimetableOccurrence {
+  mode: TimetableMode;
+  rowId: string;
+  date: string;
+  start: string;
+  end: string;
+  skipped?: boolean;
+  overrides?: Array<'subject' | 'topic' | 'date' | 'notes'>;
 }
 
 export interface StudyDayItem {
@@ -80,7 +112,10 @@ export interface StudyDayItem {
   status: TaskCompletionStatus;
   catchUpCompleted?: boolean;
   notes?: string;
-  source: 'pdf' | 'manual' | 'seed';
+  source: 'pdf' | 'manual' | 'seed' | 'timetable';
+  timetable?: TimetableOccurrence;
+  syllabusLink?: SyllabusLink;
+  revisionTarget?: RevisionLink;
 }
 
 export interface AttendanceRecord {
@@ -94,7 +129,10 @@ export interface AttendanceRecord {
 export interface TestRecord {
   id: string;
   studentId: string;
-  studyDayId?: string; // Links back to StudyDayItem if synced from PDF/planner
+  studyDayId?: string; // Linked planner session
+  syllabusChapterIds?: string[];
+  revisionPlanId?: string;
+  gradedAt?: string;
   priority?: TodoPriority;
   kind?: 'review'; // Existing or untagged records are assessments.
   title: string;
@@ -107,16 +145,7 @@ export interface TestRecord {
   source: 'pdf' | 'manual';
 }
 
-export interface ParsedScheduleRow {
-  date: string;
-  subject: string;
-  topic: string;
-  is_test: boolean;
-}
-
 export interface AppSettings {
-  supabaseUrl: string;
-  supabaseAnonKey: string;
   pomodoroMinutes: number;
   pomodoroSeconds?: number;
   focusRingtoneSeconds?: number;
@@ -124,10 +153,15 @@ export interface AppSettings {
   todoRollover?: boolean;
 }
 
+export type FocusMode = 'timer' | 'stopwatch';
+
 export interface FocusSession {
+  mode?: FocusMode;
   id: string;
   studentId: string;
   subject: SubjectName;
+  syllabusChapterId?: string;
+  revisionLink?: RevisionLink;
   durationMinutes: number;
   durationSeconds?: number;
   completedAt: string;
@@ -140,6 +174,8 @@ export interface SchedulerDatabase {
   attendanceRecords: AttendanceRecord[];
   tests: TestRecord[];
   focusSessions?: FocusSession[];
+  revisionPlans?: RevisionPlan[];
+  revisionItems?: RevisionItem[];
   todos?: TodoItem[];
   userSubjects?: Record<string, SubjectCategory[]>;
   theme?: 'light' | 'dark';
@@ -150,6 +186,8 @@ export type PlannerMode = 'planner' | 'todos';
 export type TodoPriority = 'High' | 'Medium' | 'Low';
 
 export interface TodoItem {
+  syllabusLink?: SyllabusLink;
+  revisionTarget?: RevisionLink;
   id: string;
   studentId: string;
   title: string;

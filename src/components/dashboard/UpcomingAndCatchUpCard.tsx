@@ -1,20 +1,21 @@
+import { RevisionTestReadiness } from '@/components/syllabus/RevisionTestLink';
 import { useMemo } from 'react';
-import { BookMarked, CalendarClock, CheckCircle2, RotateCcw } from 'lucide-react';
+import { ArrowUpRight, BookMarked, CalendarClock, CheckCircle2, RotateCcw } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Badge, Card } from '@/components/ui/Primitives';
-import { formatShortDate, toIsoDate } from '@/utils/dateUtils';
+import { HeaderActionButton } from '@/components/ui/HeaderActionButton';
+import { formatShortDate } from '@/utils/dateUtils';
+import { isReviewUseCase } from '@/services/workspaceModes';
 import { cn } from '@/utils/cn';
 
-export function UpcomingAndCatchUpCard() {
-  const { studentTests, studentStudyDays, toggleCatchUpDone, setActiveView, plannerModes, workspaceLabels, useCase, subjectStyle } =
+export function UpcomingAndCatchUpCard({ showTests }: { showTests: boolean }) {
+  const { studentTests, syllabus, studentStudyDays, toggleCatchUpDone, setActiveView, plannerModes, workspaceLabels, useCase, subjectStyle, today: todayIso } =
     useScheduler();
-
-  const todayIso = toIsoDate(new Date());
 
   const upcomingTests = useMemo(
     () =>
       studentTests
-        .filter((t) => (t.kind === 'review') === (useCase !== 'study') && t.status === 'pending' && t.date >= todayIso)
+        .filter((t) => (t.kind === 'review') === isReviewUseCase(useCase) && t.status === 'pending' && t.date >= todayIso)
         .sort((a, b) => a.date.localeCompare(b.date))
         .slice(0, 4),
     [studentTests, todayIso, useCase]
@@ -31,10 +32,10 @@ export function UpcomingAndCatchUpCard() {
   return (
     <Card className="min-w-0 p-4 sm:p-5 flex flex-col justify-between gap-5 h-full w-full">
       {/* Upcoming Deadlines / Tests */}
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FAEDCD] text-[#7D552D] dark:bg-holiday-bg dark:text-holiday-text">
+      {showTests && <div>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-[#FAEDCD] text-[#7D552D] dark:bg-holiday-bg dark:text-holiday-text">
               <CalendarClock className="h-4 w-4" />
             </div>
             <div>
@@ -46,13 +47,7 @@ export function UpcomingAndCatchUpCard() {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setActiveView('tests')}
-            className="min-h-11 shrink-0 rounded-full border border-[#E5DEC9] px-2.5 py-1 text-[11px] font-semibold text-[#2B2D26] hover:bg-[#FAEDCD] dark:border-border-subtle dark:text-text-primary dark:hover:bg-bg-elevated"
-          >
-            View All
-          </button>
+          <HeaderActionButton icon={ArrowUpRight} label="View All" onClick={() => setActiveView('tests')} />
         </div>
 
         {upcomingTests.length === 0 ? (
@@ -63,6 +58,7 @@ export function UpcomingAndCatchUpCard() {
           <div className="space-y-2">
             {upcomingTests.map((test) => {
               const style = subjectStyle(test.subject);
+              const chapters = syllabus.chapters.filter(({ id }) => test.syllabusChapterIds?.includes(id));
               return (
                 <div
                   key={test.id}
@@ -80,6 +76,8 @@ export function UpcomingAndCatchUpCard() {
                       <p className="text-[11px] text-[#6B705C] dark:text-text-secondary">
                         {test.subject || 'Uncategorized'} · Due {formatShortDate(test.date)}
                       </p>
+                      {test.revisionPlanId && <RevisionTestReadiness planId={test.revisionPlanId} />}
+                      {chapters.length > 0 && <p className="text-[11px] text-text-secondary">{chapters.map(({ title }) => title).join(' · ')}</p>}
                     </div>
                   </div>
                   <Badge tone="bronze" className="shrink-0 text-[10px]">
@@ -90,10 +88,10 @@ export function UpcomingAndCatchUpCard() {
             })}
           </div>
         )}
-      </div>
+      </div>}
 
       {/* Needs Catch-Up Queue */}
-      {plannerModes.includes('planner') && <div className="border-t border-[#EDE6D0] dark:border-border-subtle pt-4">
+      {plannerModes.includes('planner') && <div className={showTests ? "border-t border-[#EDE6D0] dark:border-border-subtle pt-4" : undefined}>
         <div className="flex items-center justify-between mb-2.5">
           <div className="flex items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F8E2DA] text-[#9C4228] dark:bg-danger-bg dark:text-danger-text">

@@ -1,9 +1,10 @@
 import { useAutoSave } from '@/hooks/useAutoSave';
 import { plainText } from '@/utils/plainText';
-import { ClassSelect } from './ClassSelect';
+import { ClassSelect, olympiadTrack } from './ClassSelect';
+import { OlympiadSelect, olympiadCode } from './OlympiadSelect';
 import { PlannerModePicker } from '@/components/planner/PlannerModePicker';
 import type { ArchivedPlannerSummary, PlannerMode } from '@/types/scheduler';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Archive,
@@ -13,18 +14,18 @@ import {
   History,
   Trash2,
   Pencil,
-  Upload,
   User,
 } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
-import { Badge, Button, Input, Modal } from '@/components/ui/Primitives';
+import { RequiredMark, Badge, Button, Input, Modal } from '@/components/ui/Primitives';
 import { ProfileAvatar } from './AvatarPicker';
 import { cn } from '@/utils/cn';
 
 interface StudentProfileModalProps {
   open: boolean;
   onClose: () => void;
-  onOpenPdfImport: () => void;
+  initialTab?: 'profile' | 'planner';
+  archiveId?: string;
 }
 
 const AVATAR_SWATCHES = [
@@ -39,16 +40,14 @@ const AVATAR_SWATCHES = [
 
 export function StudentProfileModal(props: StudentProfileModalProps) {
   const { activeStudent } = useScheduler();
-  return props.open ? <ProfileEditor key={activeStudent.id} {...props} /> : null;
+  return props.open ? <ProfileEditor key={activeStudent.id} onClose={props.onClose} initialTab={props.initialTab} archiveId={props.archiveId} /> : null;
 }
 
 function ProfileEditor({
-  open,
-  onClose,
-  onOpenPdfImport,
-}: StudentProfileModalProps) {
+  onClose, initialTab = 'profile', archiveId,
+}: Omit<StudentProfileModalProps, 'open'>) {
   const {
-    activeStudent, useCase, workspaceLabels, subjectOptions, pdfEnabled,
+    activeStudent, useCase, workspaceLabels, subjectOptions,
     plannerModes,
     setPlannerModes,
     studentStudyDays,
@@ -60,7 +59,12 @@ function ProfileEditor({
     deleteArchivedPlanner, updateArchive,
   } = useScheduler();
 
-  const [tab, setTab] = useState<'profile' | 'planner'>('profile');
+  const [tab, setTab] = useState(initialTab);
+  const archiveRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    archiveRow.current?.focus({ preventScroll: true });
+    archiveRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [archiveId]);
 
   // Profile form state
   const [name, setName] = useState(activeStudent.name);
@@ -95,14 +99,10 @@ function ProfileEditor({
   const [seedStarter, setSeedStarter] = useState(true);
 
   useEffect(() => {
-    if (open) {
-      setTab('profile');
-      setSavedBanner(null);
-      setConfirmResetOpen(false);
-      setNewPlannerOpen(false);
-      setEditingArchive(undefined);
-    }
-  }, [open, activeStudent.id]);
+    if (!savedBanner) return;
+    const timer = window.setTimeout(() => setSavedBanner(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [savedBanner]);
 
   const saveText = (field: 'name' | 'batch' | 'school' | 'targetExam' | 'email' | 'initials' | 'plannerName',
     setter: (value: string) => void, value: string, valid = true) => {
@@ -122,7 +122,6 @@ function ProfileEditor({
     setSavedBanner(
       'Planner progress, attendance records, and test scores cleared. Schedule structure kept intact.'
     );
-    window.setTimeout(() => setSavedBanner(null), 5000);
   };
 
   const toggleSubject = (subj: string) => {
@@ -132,7 +131,7 @@ function ProfileEditor({
   };
 
   const handleAddCustomSubject = () => {
-    const clean = customSubject.trim();
+    const clean = plainText(customSubject).slice(0, 100);
     if (!clean) return;
     if (!selectedSubjects.includes(clean)) {
       setSelectedSubjects((prev) => [...prev, clean]);
@@ -140,28 +139,22 @@ function ProfileEditor({
     setCustomSubject('');
   };
 
-  const handleCreateNewPlanner = (openPdfAfter: boolean) => {
-    if (!newPlannerModes.length || (openPdfAfter && !newPlannerModes.includes('planner'))) return;
+  const handleCreateNewPlanner = () => {
+    if (!newPlannerModes.length) return;
     createNewPlanner(activeStudent.id, {
       plannerName: newPlannerTitle.trim() || (useCase === 'study' ? 'New Study Term' : 'New Planner'),
       subjects: selectedSubjects,
-      seedStarterSessions: !openPdfAfter && seedStarter && newPlannerModes.includes('planner'),
+      seedStarterSessions: seedStarter && newPlannerModes.includes('planner'),
       modes: newPlannerModes,
     });
     setNewPlannerOpen(false);
     setNewPlannerTitle('');
-    if (openPdfAfter) {
-      onClose();
-      onOpenPdfImport();
-    } else {
-      setSavedBanner('New planner workspace initialized and previous planner archived.');
-      window.setTimeout(() => setSavedBanner(null), 4500);
-    }
+    setSavedBanner('New planner workspace initialized and previous planner archived.');
   };
 
   return (
     <Modal
-      open={open}
+      open
       onClose={onClose}
       title="Profile & Planners"
       subtitle={`Manage ${activeStudent.name}’s profile, reset progress, or start a new planner.`}
@@ -239,10 +232,10 @@ function ProfileEditor({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1">
-                  Display name
+                <label htmlFor="profile-display-name" className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1">
+                  Display name<RequiredMark />
                 </label>
-                <Input
+                <Input id="profile-display-name"
                   required
                   value={name}
                   maxLength={100} onBlur={() => flush('name')} onChange={(e) => saveText('name', setName, e.target.value)}
@@ -252,7 +245,13 @@ function ProfileEditor({
 
               <ClassSelect value={grade} onChange={(value) => {
                 setGrade(value);
-                updateStudentProfile(activeStudent.id, { grade: value });
+                if (grade === olympiadTrack && value !== olympiadTrack && olympiadCode(targetExam)) {
+                  flush('targetExam');
+                  setTargetExam('');
+                  updateStudentProfile(activeStudent.id, { grade: value, targetExam: '' });
+                } else {
+                  updateStudentProfile(activeStudent.id, { grade: value });
+                }
               }} />
               {useCase === 'study' && <>
                 <div>
@@ -276,10 +275,15 @@ function ProfileEditor({
                     placeholder="e.g., Delhi Public School"
                   />
                 </div>
-                <label className="block text-xs font-semibold">
+                {(grade === olympiadTrack || olympiadCode(targetExam)) && <OlympiadSelect value={targetExam} onChange={(value) => {
+                  flush('targetExam');
+                  setTargetExam(value);
+                  updateStudentProfile(activeStudent.id, { targetExam: value });
+                }} />}
+                {grade !== olympiadTrack && !olympiadCode(targetExam) && <label className="block text-xs font-semibold">
                   Target exam
                   <Input className="mt-1" value={targetExam} maxLength={100} onBlur={() => flush('targetExam')} onChange={(e) => saveText('targetExam', setTargetExam, e.target.value)} />
-                </label>
+                </label>}
               </>}
 
               <div>
@@ -328,10 +332,10 @@ function ProfileEditor({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1">
-                Active Planner Name / Term
+              <label htmlFor="active-planner-name" className="block text-xs font-semibold text-[#2B2D26] dark:text-text-primary mb-1">
+                Active Planner Name / Term<RequiredMark />
               </label>
-              <Input
+              <Input id="active-planner-name" required
                 value={plannerName}
                 maxLength={100} onBlur={() => flush('plannerName')} onChange={(e) => saveText('plannerName', setPlannerName, e.target.value)}
                 placeholder="e.g., Term 1 • Mid-Term Sprint"
@@ -421,9 +425,6 @@ function ProfileEditor({
               )}
             </div>
 
-            {pdfEnabled && <Button type="button" variant="outline" onClick={() => { onClose(); onOpenPdfImport(); }}>
-              <Upload className="h-4 w-4" />Import Schedule PDF
-            </Button>}
             {/* Action 2: Create New Planner */}
             <div className="rounded-2xl border border-[#E5DEC9] bg-white dark:border-border-subtle dark:bg-bg-elevated p-4 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -467,7 +468,7 @@ function ProfileEditor({
                       Select {workspaceLabels.categories}
                     </label>
                     <div className="flex flex-wrap gap-1.5">
-                      {subjectOptions.map((subj) => {
+                      {[...new Set([...subjectOptions, ...selectedSubjects])].map((subj) => {
                         const active = selectedSubjects.includes(subj);
                         return (
                           <button
@@ -526,21 +527,11 @@ function ProfileEditor({
                     >
                       Cancel
                     </Button>
-                    {pdfEnabled && <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      disabled={!newPlannerModes.includes('planner')}
-                      onClick={() => handleCreateNewPlanner(true)}
-                    >
-                      <Upload className="h-3.5 w-3.5" />
-                      Initialize & Import PDF
-                    </Button>}
                     <Button
                       type="button"
                       size="sm"
                       disabled={!newPlannerModes.length}
-                      onClick={() => handleCreateNewPlanner(false)}
+                      onClick={handleCreateNewPlanner}
                     >
                       <FolderPlus className="h-3.5 w-3.5" />
                       Initialize Workspace
@@ -561,6 +552,8 @@ function ProfileEditor({
                   {activeStudent.archivedPlanners.map((arch) => (
                     <div
                       key={arch.id}
+                      ref={arch.id === archiveId ? archiveRow : undefined}
+                      tabIndex={arch.id === archiveId ? -1 : undefined}
                       className="flex flex-wrap items-center justify-between gap-2 text-xs rounded-xl bg-white/80 dark:bg-bg-card px-3 py-2 border border-[#EDE6D0] dark:border-border-subtle"
                     >
                       <div>
@@ -585,7 +578,6 @@ function ProfileEditor({
                           onClick={() => {
                             reactivatePlanner(activeStudent.id, arch.id);
                             setSavedBanner(`Reactivated “${arch.name}” with its saved progress and records.`);
-                            window.setTimeout(() => setSavedBanner(null), 4500);
                           }}
                         >
                           <History className="h-3.5 w-3.5" />
@@ -600,7 +592,6 @@ function ProfileEditor({
                             if (window.confirm(`Delete the archived planner “${arch.name}”? Its saved schedule, attendance, and tests cannot be recovered.`)) {
                               deleteArchivedPlanner(activeStudent.id, arch.id);
                               setSavedBanner(`Deleted archived planner “${arch.name}”.`);
-                              window.setTimeout(() => setSavedBanner(null), 3500);
                             }
                           }}
                         >
@@ -615,7 +606,7 @@ function ProfileEditor({
                   event.preventDefault();
                   if (updateArchive(editingArchive.id, editingArchive.name, editingArchive.modes ?? plannerModes)) setEditingArchive(undefined);
                 }}>
-                  <label className="block text-sm font-semibold">Archived planner name
+                  <label className="block text-sm font-semibold">Archived planner name<RequiredMark />
                     <Input required maxLength={100} value={editingArchive.name} onChange={(event) => setEditingArchive({ ...editingArchive, name: event.target.value })} />
                   </label>
                   <PlannerModePicker useCase={useCase} value={editingArchive.modes ?? plannerModes}

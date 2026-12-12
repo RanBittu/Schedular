@@ -1,6 +1,9 @@
+import { openSearchSection, useSearchRequest } from '@/components/layout/searchNavigation';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { SessionEditor } from '@/components/ui/EntryEditors';
 import { Pencil } from 'lucide-react';
 import { FilterDropdown } from '@/components/ui/FilterDropdown';
+import { FilterBar, FilterDate, FilterSearch } from '@/components/ui/FilterBar';
 import { DateOrderButton } from '@/components/ui/DateOrderButton';
 import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
 import { QuickActions } from '@/components/ui/QuickActions';
@@ -8,22 +11,19 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Check,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
+  CalendarDays,
   Clock,
-  FileCheck2,
   Plus,
   RotateCcw,
-  Search,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
-import { Badge, Button, Card, Input, Modal } from '@/components/ui/Primitives';
+import { RequiredMark, Badge, Button, Card, Input, Modal, SubjectBadge } from '@/components/ui/Primitives';
 import { SubjectSelect } from '@/components/ui/SubjectSelect';
-import { addDays, formatDisplayDate, getDayName, toIsoDate } from '@/utils/dateUtils';
+import { formatDisplayDate, getDayName, getWeekDates, shiftIsoDate, toIsoDate } from '@/utils/dateUtils';
 import { subjectKey } from '@/services/subjectCategories';
+import { compareStudyDays } from '@/services/timetablePlanner';
 import { cn } from '@/utils/cn';
 import type { TaskCompletionStatus } from '@/types/scheduler';
 
@@ -33,9 +33,7 @@ export interface SessionRequest {
 }
 
 interface PlannerViewProps {
-  onOpenPdfImport: () => void;
   onOpenWeeklyPlanner: () => void;
-  importToast: string | null;
   sessionRequest: SessionRequest | null;
   onSessionRequestHandled: () => void;
 }
@@ -54,10 +52,9 @@ const createEmptySession = (subject = ''): DraftSession => ({
   isTest: false,
 });
 
-export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast, sessionRequest, onSessionRequestHandled }: PlannerViewProps) {
+export function PlannerView({ onOpenWeeklyPlanner, sessionRequest, onSessionRequestHandled }: PlannerViewProps) {
   const {
-    studentStudyDays, subjectOptions, subjectStyle, workspaceLabels, useCase, pdfEnabled,
-    globalSearch,
+    studyDaysForDates, subjectOptions, subjectStyle, workspaceLabels, useCase, hasAcademicTracking, today, isViewAvailable,
     toggleTaskStatus,
     toggleCatchUpDone,
     addStudyDays,
@@ -70,20 +67,27 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
   const [localSearch, setLocalSearch] = useState('');
   const [selectedSubject, setSubjectFilter] = useState('');
   const [editingId, setEditingId] = useState<string>();
-  const editing = studentStudyDays.find(({ id }) => id === editingId);
   const [addOpen, setAddOpen] = useState(false);
-  const [selectedDate, setSelectedDate] = useState(toIsoDate(new Date()));
+  const [dateSelection, setSelectedDate] = useState('');
+  const selectedDate = dateSelection || today;
+  const studentStudyDays = useMemo(() => {
+    const dates = allDates ? getWeekDates(new Date(`${selectedDate}T12:00:00`)) : [selectedDate];
+    return studyDaysForDates(dates);
+  }, [studyDaysForDates, allDates, selectedDate]);
+  const editing = studentStudyDays.find(({ id }) => id === editingId);
 
   const [newDate, setNewDate] = useState(toIsoDate(new Date()));
   const [draftSessions, setDraftSessions] = useState<DraftSession[]>(() => [
     createEmptySession(subjectOptions[0]),
   ]);
 
-  const subjects = ['', ...subjectOptions];
-  const subjectFilter = subjectOptions.includes(selectedSubject) ? selectedSubject : '';
-  const reviewEnabled = useCase !== 'personal' || pdfEnabled;
+  const subjects = [...new Set(['', ...subjectOptions, ...studentStudyDays
+    .filter((day) => day.timetable && (allDates || day.date === selectedDate)).map((day) => day.subject)])];
+  const subjectFilter = subjects.includes(selectedSubject) ? selectedSubject : '';
+  const reviewEnabled = useCase !== 'personal' || hasAcademicTracking;
+  const dateOrderButton = <DateOrderButton newestFirst={newestFirst} onToggle={() => setNewestFirst((current) => !current)} />;
 
-  const effectiveQuery = (localSearch || globalSearch).trim().toLowerCase();
+  const effectiveQuery = localSearch.trim().toLowerCase();
 
   const filteredDays = useMemo(() => {
     return studentStudyDays.filter((item) => {
@@ -91,11 +95,11 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
       if (!allDates && item.date !== selectedDate) return false;
 
       if (effectiveQuery) {
-        const hay = `${item.topic} ${item.subject || 'Uncategorized'} ${item.day} ${item.date}`.toLowerCase();
+        const hay = `${item.topic} ${item.subject || 'Uncategorized'} ${item.day} ${item.date} ${item.timetable?.start ?? ''} ${item.timetable?.end ?? ''}`.toLowerCase();
         if (!hay.includes(effectiveQuery)) return false;
       }
       return true;
-    }).sort((a, b) => newestFirst ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date));
+    }).sort((a, b) => compareStudyDays(a, b, newestFirst));
   }, [studentStudyDays, subjectFilter, selectedDate, effectiveQuery, allDates, newestFirst]);
 
   const sessions = filteredDays.filter(({ status }) => status !== 'holiday');
@@ -112,7 +116,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
   }, [studentStudyDays]);
 
   const moveDate = (offset: number) => {
-    setSelectedDate(toIsoDate(addDays(new Date(`${selectedDate}T12:00:00`), offset)));
+    setSelectedDate(shiftIsoDate(selectedDate, offset));
     setAllDates(false);
   };
 
@@ -131,6 +135,19 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
     onSessionRequestHandled();
   }, [sessionRequest, openAddModalForDate, onSessionRequestHandled]);
 
+  useSearchRequest('planner', (request) => {
+    if (request.kind === 'add') openAddModalForDate(selectedDate);
+    if (request.kind === 'record' || request.kind === 'date') {
+      setSelectedDate(request.date);
+      setAllDates(false);
+      setLocalSearch('');
+      setSubjectFilter('');
+      setSessionFilter('all');
+      setEditingId(request.kind === 'record' ? request.id : undefined);
+      if (request.kind === 'date') openSearchSection('daily-planner');
+    }
+  });
+
   const updateDraftSession = (key: string, patch: Partial<DraftSession>) => {
     setDraftSessions((prev) =>
       prev.map((s) => (s.key === key ? { ...s, ...patch } : s))
@@ -138,7 +155,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
   };
 
   const addAnotherDraftSession = () => {
-    const nextSubject = subjectOptions[draftSessions.length % subjectOptions.length];
+    const nextSubject = subjectOptions.length ? subjectOptions[draftSessions.length % subjectOptions.length] : '';
     setDraftSessions((prev) => [...prev, createEmptySession(nextSubject)]);
   };
 
@@ -157,7 +174,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
         day: getDayName(newDate),
         subject: s.subject.trim(),
         topic: s.topic.trim(),
-        isTest: reviewEnabled && s.isTest,
+        isTest: isViewAvailable('tests') && s.isTest,
         status: 'pending',
       }))
     );
@@ -166,10 +183,10 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
   };
 
   return (
-    <div className="touch-controls space-y-5">
+    <div id="daily-planner" tabIndex={-1} className="touch-controls space-y-5">
       {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+      <div className="flex items-start justify-between gap-3 md:flex-wrap md:items-center md:gap-4">
+        <div className="min-w-0">
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#2B2D26] dark:text-text-primary">
             {useCase === 'study' ? 'Daily Study Planner' : workspaceLabels.planner}
           </h1>
@@ -179,10 +196,6 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
         </div>
 
         <QuickActions>
-          {pdfEnabled && <Button variant="primary" onClick={onOpenPdfImport}>
-            <Upload className="h-4 w-4" />
-            Import Schedule PDF
-          </Button>}
           <Button variant="secondary" onClick={onOpenWeeklyPlanner}>
             Weekly Planner
           </Button>
@@ -194,89 +207,56 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
       </div>
 
       <MetricGrid>
-        <MetricTile label="Sessions" value={sessions.length}
-          onClick={() => setSessionFilter('all')} active={sessionFilter === 'all'} />
-        <MetricTile label="Completed" value={complete} valueClassName="text-success-text"
-          onClick={() => setSessionFilter('completed')} active={sessionFilter === 'completed'} />
-        <MetricTile label="Pending" value={pending}
-          onClick={() => setSessionFilter('pending')} active={sessionFilter === 'pending'} />
-        <MetricTile label="Incomplete" value={sessions.length - complete - pending} valueClassName="text-danger-text"
-          onClick={() => setSessionFilter('incomplete')} active={sessionFilter === 'incomplete'} />
+        <MetricTile label="Sessions" value={sessions.length} icon={CalendarDays} />
+        <MetricTile label="Completed" value={complete} icon={CheckCircle2} tone="success" />
+        <MetricTile label="Pending" value={pending} icon={Clock} tone="attention" />
+        <MetricTile label="Incomplete" value={sessions.length - complete - pending} icon={RotateCcw} tone="danger" />
       </MetricGrid>
 
-      {importToast && (
-        <div className="flex items-center gap-2 rounded-2xl border border-[#CCD5AE] bg-[#E9EDC9] px-4 py-3 text-xs font-semibold text-[#2B2D26] dark:text-text-primary dark:bg-success-bg dark:border-border-subtle">
-          <FileCheck2 className="h-4 w-4 text-[#3A422E] dark:text-accent-secondary" />
-          {importToast}
-        </div>
-      )}
-
-      {/* Day picker and lightweight filters */}
-      <Card className="p-4 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-1 rounded-full border border-[#E5DEC9] bg-[#FEFAE0] p-1 dark:border-border-subtle dark:bg-bg-elevated">
-            <button type="button" onClick={() => moveDate(-1)} className="rounded-full p-2 text-[#6B705C] hover:bg-[#E9EDC9] dark:text-text-secondary dark:hover:bg-border-subtle" aria-label="Previous day"><ChevronLeft className="h-4 w-4" /></button>
-            <input type="date" value={selectedDate} onChange={(event) => { if (event.target.value) setSelectedDate(event.target.value); setAllDates(false); }} className="bg-transparent px-2 py-1 text-xs font-bold text-[#2B2D26] focus:outline-none dark:text-text-primary" aria-label="Selected planner date" />
-            <button type="button" onClick={() => moveDate(1)} className="rounded-full p-2 text-[#6B705C] hover:bg-[#E9EDC9] dark:text-text-secondary dark:hover:bg-border-subtle" aria-label="Next day"><ChevronRight className="h-4 w-4" /></button>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" className="hidden md:inline-flex" variant={allDates ? 'secondary' : 'outline'}
-              aria-pressed={allDates} onClick={() => setAllDates(!allDates)}>All dates</Button>
-            {allDates && <DateOrderButton newestFirst={newestFirst} onToggle={() => setNewestFirst(!newestFirst)} />}
-          </div>
-          <div className="relative flex-1 min-w-0 basis-full sm:basis-56 max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B705C] dark:text-text-secondary" />
-            <Input
-              value={localSearch}
-              onChange={(e) => setLocalSearch(e.target.value)}
-              placeholder={`Filter by topic, ${workspaceLabels.category.toLowerCase()}, or date…`}
-              className="pl-9 rounded-full"
-            />
-          </div>
-
-        </div>
-
-        <div className="grid gap-2 md:hidden">
-          <FilterDropdown label="Dates" value={allDates ? 'all' : 'selected'}
-            onChange={(value) => setAllDates(value === 'all')}
-            options={[{ value: 'selected', label: 'Selected date' }, { value: 'all', label: 'All dates' }]} />
-          <FilterDropdown label={workspaceLabels.category} value={subjectFilter} onChange={setSubjectFilter}
-            options={subjects.map((subj) => ({ value: subj, label: subj || `All ${workspaceLabels.categories.toLowerCase()}` }))} />
-          <FilterDropdown label="Status" value={sessionFilter} onChange={setSessionFilter}
-            options={[
-              { value: 'all', label: 'All sessions' }, { value: 'completed', label: 'Completed' },
-              { value: 'pending', label: 'Pending' }, { value: 'incomplete', label: 'Incomplete' },
-            ]} />
-        </div>
-        <div className="hidden flex-wrap md:flex items-center gap-1.5 border-t border-[#EDE6D0] dark:border-border-subtle pt-3">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B705C] dark:text-text-secondary mr-1">
-            {workspaceLabels.category}
-          </span>
-          {subjects.map((subj) => (
-            <button
-              key={subj || 'All'}
-              type="button"
-              onClick={() => setSubjectFilter(subj)}
-              className={cn(
-                'rounded-full px-3 py-1 text-xs font-semibold transition-colors',
-                subjectFilter === subj
-                  ? 'bg-[#D4A373] text-[#2B2D26] dark:bg-accent-secondary dark:text-bg-main'
-                  : 'bg-[#F6F1DF] text-[#6B705C] hover:bg-[#E9EDC9] dark:bg-bg-elevated dark:text-text-secondary dark:hover:bg-border-subtle'
-              )}
-            >
-              {subj || 'All'}
-            </button>
-          ))}
-        </div>
-      </Card>
+      <FilterBar>
+        <FilterDate value={selectedDate} onShift={moveDate} onChange={(value) => {
+          if (value) setSelectedDate(value);
+          setAllDates(false);
+        }} />
+        <FilterSearch value={localSearch} onChange={setLocalSearch}
+          placeholder={`Topic, ${workspaceLabels.category.toLowerCase()}, or date`} />
+        <FilterDropdown className="flex-[1_1_9rem]" label={workspaceLabels.category} value={subjectFilter} onChange={setSubjectFilter}
+          options={subjects.map((subj) => ({ value: subj, label: subj || `All ${workspaceLabels.categories.toLowerCase()}` }))} />
+        <FilterDropdown className="flex-[1_1_9rem]" label="Status" value={sessionFilter} onChange={setSessionFilter}
+          options={[
+            { value: 'all', label: 'All sessions' }, { value: 'completed', label: 'Completed' },
+            { value: 'pending', label: 'Pending' }, { value: 'incomplete', label: 'Incomplete' },
+          ]} />
+        <Button type="button" className="ml-auto shrink-0 rounded-xl" variant={allDates ? 'primary' : 'outline'}
+          aria-pressed={allDates} onClick={() => setAllDates((current) => !current)}>
+          <CalendarDays size={16} aria-hidden="true" /> All dates
+        </Button>
+      </FilterBar>
 
       {/* Interactive Chronological Planner Table */}
-      <Card className="overflow-hidden">
+      <Card className="tracker-panel min-w-0 overflow-hidden">
+        <SectionHeading title="Schedule" icon={CalendarDays}
+          detail={`${visibleDays.length} ${visibleDays.length === 1 ? 'entry' : 'entries'} shown${allDates && visibleDays.some((item) => item.timetable) ? ' · Recurring slots shown for the selected week' : ''}`}
+          className="border-b border-border-subtle px-4 py-3 sm:px-5" />
+        {allDates && (
+          <div className="tracker-sort-mobile border-b border-[#EDE6D0] bg-[#FAEDCD]/65 text-xs font-bold text-[#6B705C] dark:border-border-subtle dark:bg-bg-elevated dark:text-text-secondary">
+            {dateOrderButton}
+          </div>
+        )}
         <div className="min-w-0 overflow-x-auto">
           <table role="table" className="tracker-table w-full text-left text-sm">
             <thead role="rowgroup" className="bg-[#FAEDCD]/65 text-xs font-bold uppercase tracking-wider text-[#6B705C] border-b border-[#EDE6D0] dark:bg-bg-elevated dark:text-text-secondary dark:border-border-subtle">
               <tr role="row">
-                <th scope="col" role="columnheader" className="px-4 py-3.5">Date</th>
+                <th scope="col" role="columnheader"
+                  aria-sort={allDates ? (newestFirst ? 'descending' : 'ascending') : undefined}
+                  className={allDates ? 'p-0' : 'px-4 py-3.5'}>
+                  {allDates ? (
+                    <>
+                      <span className="sr-only tracker-sort-mobile">Date &amp; Day</span>
+                      <div className="tracker-sort-column">{dateOrderButton}</div>
+                    </>
+                  ) : 'Date & Day'}
+                </th>
                 <th scope="col" role="columnheader" className="px-4 py-3.5">{workspaceLabels.category}</th>
                 <th scope="col" role="columnheader" className="px-4 py-3.5">{workspaceLabels.topic}</th>
                 {reviewEnabled && <th scope="col" role="columnheader" className="px-4 py-3.5">{workspaceLabels.review}</th>}
@@ -345,25 +325,16 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
                       </td>
 
                       <td role="cell" data-label={workspaceLabels.category} className="px-4 py-3.5 whitespace-nowrap">
-                        <span
-                          className={cn(
-                            'inline-flex flex-wrap items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold',
-                            subjStyle.bg,
-                            subjStyle.text
-                          )}
-                        >
-                          <span
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: subjStyle.dot }}
-                          />
-                          {item.subject || 'Uncategorized'}
-                        </span>
+                        <SubjectBadge subject={item.subject} badgeStyle={subjStyle} className="flex-wrap" />
                       </td>
 
                       <td role="cell" data-wide data-label={workspaceLabels.topic} className="px-4 py-3.5">
                         <span className="font-semibold text-[#2B2D26] dark:text-text-primary text-xs sm:text-sm">
                           {item.topic}
                         </span>
+                        {item.timetable && <p className="mt-0.5 text-xs tabular-nums text-text-secondary">
+                          {item.timetable.start}–{item.timetable.end} · Timetable
+                        </p>}
                       </td>
 
                       {reviewEnabled && <td role="cell" data-label={workspaceLabels.review} className="px-4 py-3.5 text-xs font-bold text-[#2B2D26] dark:text-text-primary">
@@ -384,11 +355,10 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
                             {isCompleted ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}
                           </span>
                         </button>
-                        <span className={cn('ml-2 text-xs font-bold', isCompleted ? 'text-[#3A422E] dark:text-success-text' : 'text-[#9C4228] dark:text-danger-text')}>
-                          {isCompleted ? 'Completed' : 'Incomplete'}
-                        </span>
                         {/* Legacy holiday records remain visible but are managed in Attendance. */}
-                        {isHoliday && <span className="ml-2 text-xs font-bold text-[#7D552D] dark:text-holiday-text">Holiday</span>}
+                        <span className={cn('ml-2 text-xs font-bold', isCompleted ? 'text-[#3A422E] dark:text-success-text' : isHoliday ? 'text-[#7D552D] dark:text-holiday-text' : isIncomplete ? 'text-[#9C4228] dark:text-danger-text' : 'text-text-secondary')}>
+                          {isCompleted ? 'Completed' : isHoliday ? 'Holiday' : isIncomplete ? 'Incomplete' : 'Pending'}
+                        </span>
                       </td>
 
                       <td role="cell" data-label="Status / catch-up" className="px-4 py-3.5 whitespace-nowrap">
@@ -422,16 +392,19 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
                         )}
                       </td>
 
-                      <td role="cell" data-label="Action" className="px-4 py-3.5 text-right">
-                        <Button size="sm" variant="ghost" aria-label={`Edit ${item.topic}`} onClick={() => setEditingId(item.id)}><Pencil size={16} /></Button>
-                        <button
-                          type="button"
-                          onClick={() => deleteStudyDay(item.id)}
-                          className="rounded-lg p-1.5 text-[#6B705C] hover:bg-[#F8E2DA] hover:text-[#9C4228] transition-colors dark:text-text-secondary"
-                          aria-label="Delete scheduled session"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                      <td role="cell" data-wide className="px-4 py-3.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <Button size="sm" variant="outline" aria-label={`Edit ${item.topic}`} onClick={() => setEditingId(item.id)}><Pencil size={16} /> Edit</Button>
+                          <button
+                            type="button"
+                            onClick={() => deleteStudyDay(item.id)}
+                            className="rounded-lg p-1.5 text-[#6B705C] hover:bg-[#F8E2DA] hover:text-[#9C4228] transition-colors dark:text-text-secondary"
+                            aria-label={item.timetable ? 'Skip timetable session for this date' : 'Delete scheduled session'}
+                            title={item.timetable ? 'Skip this occurrence' : undefined}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -454,12 +427,13 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
         <form onSubmit={handleAddStudyDay} className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="flex-1 min-w-0 basis-40">
-              <label className="block text-xs font-semibold text-[#2B2D26] mb-1.5 dark:text-text-primary">
-                Date ({getDayName(newDate)})
+              <label htmlFor="new-session-date" className="block text-xs font-semibold text-[#2B2D26] mb-1.5 dark:text-text-primary">
+                Date ({getDayName(newDate)})<RequiredMark />
               </label>
               <Input
                 type="date"
                 required
+                id="new-session-date"
                 aria-label="Session date"
                 value={newDate}
                 onChange={(e) => setNewDate(e.target.value)}
@@ -513,11 +487,12 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-semibold text-[#2B2D26] mb-1 dark:text-text-primary">
-                      {workspaceLabels.topic}
+                    <label htmlFor={`session-topic-${session.key}`} className="block text-[11px] font-semibold text-[#2B2D26] mb-1 dark:text-text-primary">
+                      {workspaceLabels.topic}<RequiredMark />
                     </label>
                     <Input
                       required
+                      id={`session-topic-${session.key}`}
                       value={session.topic}
                       onChange={(e) =>
                         updateDraftSession(session.key, { topic: e.target.value })
@@ -528,7 +503,7 @@ export function PlannerView({ onOpenPdfImport, onOpenWeeklyPlanner, importToast,
                   </div>
                 </div>
 
-                {reviewEnabled && <label className="flex items-center gap-2 cursor-pointer">
+                {isViewAvailable('tests') && <label className="flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={session.isTest}

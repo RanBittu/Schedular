@@ -1,0 +1,27 @@
+.attendance-header {
+  background: linear-gradient(115deg, var(--accent-primary-tint), transparent 68%), var(--bg-card);
+}
+
+.attendance-statistics {
+  container: attendance-statistics / inline-size;
+}
+
+.attendance-statistics-header,
+.attendance-statistics-controls {
+  display: grid;
+  gap: 0.75rem;
+}
+
+@container attendance-statistics (min-width: 30rem) {
+  .attendance-statistics-controls {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: end;
+  }
+}
+
+@container attendance-statistics (min-width: 46rem) {
+  .attendance-statistics-header {
+    grid-template-columns: minmax(0, 1fr) minmax(27rem, 30rem);
+    align-items: center;
+  }
+}

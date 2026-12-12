@@ -1,8 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import { Readable } from 'node:stream';
+import { fetchGitHubCommits, type GitHubCommit } from './src/services/githubCommits';
 import { forwardSchedule, geminiModelHeader } from './supabase/functions/_shared/gemini';
 
 function isPublicSupabaseKey(key: string) {
@@ -16,8 +18,36 @@ function isPublicSupabaseKey(key: string) {
   }
 }
 
-export default defineConfig(({ mode }) => {
+function gitCommitSnapshot(owner: string, repo: string): GitHubCommit[] {
+  try {
+    const remote = execFileSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const slug = remote.match(/github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?$/i)?.[1];
+    if (slug?.toLowerCase() !== (owner + '/' + repo).toLowerCase()) return [];
+    const ref = execFileSync('git', ['for-each-ref', '--format=%(refname)', 'refs/remotes/origin/HEAD'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || 'HEAD';
+    const log = execFileSync('git', ['log', '-30', '-z', '--format=%H%x1f%cI%x1f%B', ref],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return log.split('\0').filter(Boolean).map((entry) => {
+      const [sha, date, ...message] = entry.split('\x1f');
+      return { sha, date, message: message.join('\x1f').trim() };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export default defineConfig(async ({ mode, command, isPreview }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
+  const owner = env.VITE_GITHUB_OWNER?.trim() || 'RanBittu';
+  const repo = env.VITE_GITHUB_REPO?.trim() || 'Schedular';
+  if (!/^[a-zA-Z0-9-]+$/.test(owner) || !/^[a-zA-Z0-9_.-]+$/.test(repo) || repo === '.' || repo === '..') {
+    throw new Error('Set a valid GitHub owner and repository name for the changelog.');
+  }
+  const changelogToken = loadEnv(mode, process.cwd(), 'GITHUB_CHANGELOG_TOKEN').GITHUB_CHANGELOG_TOKEN ?? env.VITE_GITHUB_TOKEN;
+  const snapshot = command === 'build'
+    ? await fetchGitHubCommits(owner, repo, AbortSignal.timeout(4000), changelogToken?.trim())
+      .catch(() => gitCommitSnapshot(owner, repo))
+    : gitCommitSnapshot(owner, repo);
   let url = env.VITE_SUPABASE_URL?.trim();
   let key = env.VITE_SUPABASE_ANON_KEY?.trim();
   if (process.env.NETLIFY === 'true' && process.env.CONTEXT === 'production' && (!url || !key)) {
@@ -48,6 +78,11 @@ export default defineConfig(({ mode }) => {
     // Vite's default and custom prefixes match any name that starts with them.
     envPrefix: [],
     define: {
+      __SCHEDULER_DEV_SERVER__: JSON.stringify(command === 'serve' && !isPreview),
+      __SCHEDULER_VERSION__: JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version),
+      __SCHEDULER_COMMIT_SNAPSHOT__: JSON.stringify(snapshot),
+      'import.meta.env.VITE_GITHUB_OWNER': JSON.stringify(owner),
+      'import.meta.env.VITE_GITHUB_REPO': JSON.stringify(repo),
       'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(url ?? ''),
       'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(key ?? ''),
     },
@@ -57,7 +92,7 @@ export default defineConfig(({ mode }) => {
         name: 'scheduler-netlify-headers',
         apply: 'build',
         writeBundle(output) {
-          const destinations = ["'self'", 'https://generativelanguage.googleapis.com'];
+          const destinations = ["'self'", 'https://api.github.com'];
           if (url) {
             const origin = new URL(url).origin;
             destinations.push(origin, origin.replace(/^http/, 'ws'));
@@ -72,15 +107,17 @@ export default defineConfig(({ mode }) => {
       {
         name: 'schedule-import',
         configureServer(server) {
-          const geminiEnv = loadEnv(mode, process.cwd(), 'GEMINI_API_KEY');
-          const geminiKey = geminiEnv.GEMINI_API_KEY?.trim();
+          if (loadEnv(mode, process.cwd(), 'SCHEDULER_ENABLE_SCHEDULE_IMPORT').SCHEDULER_ENABLE_SCHEDULE_IMPORT !== 'true') return;
+          const geminiKey = loadEnv(mode, process.cwd(), 'GEMINI_API_KEY').GEMINI_API_KEY?.trim();
           server.middlewares.use('/api/schedule-import', async (incoming, outgoing) => {
             const clientAddress = incoming.socket.remoteAddress ?? '';
             const origin = incoming.headers.origin;
-            const host = incoming.headers.host;
+            const host = incoming.headers.host ?? '';
+            const loopbackHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host);
             if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(clientAddress) ||
+                !loopbackHost || incoming.headers['sec-fetch-site'] === 'cross-site' ||
                 (origin && origin !== `http://${host}` && origin !== `https://${host}`)) {
-              outgoing.writeHead(403, { 'Content-Type': 'application/json' });
+              outgoing.writeHead(403, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
               outgoing.end(JSON.stringify({ error: 'Use localhost to import timetables in development.' }));
               return;
             }
@@ -103,7 +140,7 @@ export default defineConfig(({ mode }) => {
               outgoing.end(await response.text());
             } catch {
               if (controller.signal.aborted) return;
-              outgoing.writeHead(500, { 'Content-Type': 'application/json' });
+              outgoing.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
               outgoing.end(JSON.stringify({ error: 'Could not process the timetable.' }));
             }
           });

@@ -1,3 +1,5 @@
+import { UserRound } from 'lucide-react';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { useState } from 'react';
 import { AvatarPicker, persistAvatar, type AvatarDraft } from '@/components/profile/AvatarPicker';
 import { WorkspaceModePicker } from '@/components/profile/WorkspaceModePicker';
@@ -34,14 +36,9 @@ export function WorkspacePreferences() {
     } finally { setSaving(false); }
   };
 
-  return <Card className="space-y-5 p-3 sm:p-5">
-    <h2 className="font-bold">Workspace & profile</h2>
+  return <Card id="workspace-profile" tabIndex={-1} className="space-y-5 p-4 sm:p-5">
+    <SectionHeading title="Workspace & profile" icon={UserRound} />
     <WorkspaceModePicker value={useCase} onChange={setUseCase} />
-    {useCase !== 'study' && <label className="flex items-start gap-3 rounded-xl border border-border-subtle bg-bg-elevated p-3 text-sm">
-      <input className="mt-1 accent-accent-primary" type="checkbox" checked={activeStudent.academicPdf ?? false}
-        onChange={(event) => updateStudentProfile(activeStudent.id, { academicPdf: event.target.checked })} />
-      <span><strong className="block">Enable academic PDF timetable sync</strong><span className="text-xs text-text-secondary">Use the study timetable parser in this workspace.</span></span>
-    </label>}
     <div className="border-t border-border-subtle pt-4">
       <fieldset disabled={saving} className="min-w-0">
         <AvatarPicker value={avatarDraft === undefined ? activeStudent.avatar ?? null : avatarDraft} onChange={(next) => void saveAvatar(next)} initials={activeStudent.initials} background={activeStudent.avatarBg} />

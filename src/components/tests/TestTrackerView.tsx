@@ -1,38 +1,40 @@
+import { RevisionTestLink, RevisionTestReadiness } from '@/components/syllabus/RevisionTestLink';
+import { SyllabusTestLinks } from '@/components/syllabus/SyllabusTestLinks';
+import { openSearchSection, useSearchRequest } from '@/components/layout/searchNavigation';
+import { SectionHeading } from '@/components/ui/SectionHeading';
 import { TestEditor } from '@/components/ui/EntryEditors';
 import { FilterDropdown } from '@/components/ui/FilterDropdown';
+import { FilterBar, FilterDate, FilterSearch } from '@/components/ui/FilterBar';
 import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
 import { QuickActions } from '@/components/ui/QuickActions';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Ban,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
+  ClipboardList,
   Clock,
   Download,
   Edit3,
   FileSpreadsheet,
   Plus,
-  Search,
+  Target,
   Trash2,
 } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
-import { Badge, Button, Card, Input, Modal } from '@/components/ui/Primitives';
+import { RequiredMark, Badge, Button, Card, Input, Modal, SubjectBadge } from '@/components/ui/Primitives';
 import { SubjectSelect } from '@/components/ui/SubjectSelect';
-import { addDays, formatDisplayDate, toIsoDate } from '@/utils/dateUtils';
-import { calculateTestGrade, detectWeakestSubject } from '@/utils/gradeUtils';
+import { formatDisplayDate, shiftIsoDate, toIsoDate } from '@/utils/dateUtils';
+import { calculateAveragePercentage, calculateTestGrade, detectWeakestSubject } from '@/utils/gradeUtils';
 import { exportReportCsv, exportReportExcel } from '@/utils/exportReport';
 import { subjectKey } from '@/services/subjectCategories';
-import { cn } from '@/utils/cn';
 
 export function TestTrackerView() {
   const {
-    activeStudent,
+    activeStudent, today,
     studentStudyDays, subjectOptions, subjectStyle,
-    studentAttendance,
+    studentAttendance, syllabus,
     studentTests: allTests,
-    globalSearch,
     addManualTest,
     deleteTest,
   } = useScheduler();
@@ -52,7 +54,25 @@ export function TestTrackerView() {
   const [selectedDate, setSelectedDate] = useState(() => toIsoDate(new Date()));
   const [viewAllDates, setViewAllDates] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportSearchCount, setExportSearchCount] = useState(0);
   const [exportError, setExportError] = useState('');
+  const exportMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && !exportMenuRef.current?.contains(event.target)) setExportMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setExportMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [exportMenuOpen]);
 
   // Score Edit Modal State
   const [edit, setEdit] = useState<{ id: string; enterScore: boolean }>();
@@ -65,15 +85,45 @@ export function TestTrackerView() {
   const [mMarks, setMMarks] = useState('');
   const [mMaxMarks, setMMaxMarks] = useState('50');
   const [mNotes, setMNotes] = useState('');
+  const [mChapters, setMChapters] = useState<string[]>([]);
+  const [revisionPlanId, setRevisionPlanId] = useState('');
+  const [manualError, setManualError] = useState('');
+  const openManualTest = () => {
+    setMSubject(subjectOptions[0] ?? '');
+    setManualError('');
+    setManualOpen(true);
+  };
+
+  useSearchRequest('tests', (request) => {
+    if (request.kind === 'record') {
+      if (!request.academic) return false;
+      setSelectedDate(request.date);
+      setViewAllDates(false);
+      setLocalSearch('');
+      setSubjectFilter('');
+      setStatusFilter('all');
+      setEdit({ id: request.id, enterScore: false });
+    }
+    if (request.kind === 'add') openManualTest();
+    if (request.kind === 'export') {
+      setExportError('');
+      setExportMenuOpen(true);
+      setExportSearchCount((count) => count + 1);
+      openSearchSection('test-export');
+    }
+    if (request.kind === 'section') {
+      if (!request.academic) return false;
+      openSearchSection(request.id);
+    }
+  });
 
   const subjects = ['', ...subjectOptions];
   const subjectFilter = subjectOptions.includes(selectedSubject) ? selectedSubject : '';
 
-  const query = (localSearch || globalSearch).trim().toLowerCase();
+  const query = localSearch.trim().toLowerCase();
 
   const shiftDate = (delta: number) => {
-    const base = selectedDate ? new Date(`${selectedDate}T00:00:00`) : new Date();
-    setSelectedDate(toIsoDate(addDays(base, delta)));
+    setSelectedDate(shiftIsoDate(selectedDate || today, delta));
     setViewAllDates(false);
   };
 
@@ -101,15 +151,7 @@ export function TestTrackerView() {
       (t) => t.status === 'graded' && t.marksObtained !== null && t.maxMarks
     );
     const pendingCount = studentTests.filter((t) => t.status === 'pending').length;
-    const avg =
-      graded.length > 0
-        ? Math.round(
-            graded.reduce(
-              (acc, t) => acc + ((t.marksObtained ?? 0) / (t.maxMarks ?? 1)) * 100,
-              0
-            ) / graded.length
-          )
-        : 0;
+    const avg = calculateAveragePercentage(studentTests);
     const weakest = detectWeakestSubject(studentTests);
     return {
       total: studentTests.length,
@@ -123,19 +165,30 @@ export function TestTrackerView() {
   const handleAddManualTest = (e: React.FormEvent) => {
     e.preventDefault();
     if (!mTitle.trim()) return;
-    const hasMarks = mMarks.trim() !== '' && mMaxMarks.trim() !== '';
+    const hasMarks = mMarks.trim() !== '';
+    const marksVal = hasMarks ? Number(mMarks) : null;
+    const maxVal = hasMarks ? Number(mMaxMarks) : null;
+    if (hasMarks && (marksVal === null || maxVal === null || !Number.isFinite(marksVal) || !Number.isFinite(maxVal) || maxVal <= 0 || marksVal < 0 || marksVal > maxVal)) {
+      setManualError('Marks scored must be between 0 and total marks.');
+      return;
+    }
+    setManualError('');
     addManualTest({
       title: mTitle,
       subject: mSubject.trim(),
       date: mDate,
-      marksObtained: hasMarks ? Number(mMarks) : null,
-      maxMarks: hasMarks ? Number(mMaxMarks) : null,
+      marksObtained: marksVal,
+      maxMarks: maxVal,
       notes: mNotes,
+      syllabusChapterIds: mChapters,
+      revisionPlanId,
     });
     setMTitle('');
     setMMarks('');
     setMMaxMarks('50');
     setMNotes('');
+    setMChapters([]);
+    setRevisionPlanId('');
     setManualOpen(false);
   };
 
@@ -143,20 +196,20 @@ export function TestTrackerView() {
   return (
     <div className="touch-controls space-y-5">
       {/* Header & Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+      <div id="test-export" tabIndex={-1} className="flex items-start justify-between gap-3 md:flex-wrap md:items-center md:gap-4">
+        <div className="min-w-0">
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#2B2D26] dark:text-text-primary">
             Test Score Tracker
           </h1>
           <p className="text-sm text-[#6B705C] dark:text-text-secondary mt-0.5">
-            Record marks for PDF-synced assessments, log mock exams, and export reports.
+            Record marks for scheduled assessments, log mock exams, and export reports.
           </p>
         </div>
 
-        <QuickActions>
+        <QuickActions revealCount={exportSearchCount} onOpen={() => setExportMenuOpen(false)}>
           {/* Export Report Dropdown */}
-          <div className="relative max-md:col-span-2">
-            <Button data-keep-actions-open
+          <div ref={exportMenuRef} className="relative">
+            <Button data-keep-actions-open aria-expanded={exportMenuOpen}
               variant="outline"
               onClick={() => { setExportError(''); setExportMenuOpen((open) => !open); }}
             >
@@ -166,7 +219,7 @@ export function TestTrackerView() {
             </Button>
 
             {exportMenuOpen && (
-              <div className="right-0 mt-2 w-full md:absolute md:w-56 rounded-2xl border border-[#E5DEC9] bg-white p-1.5 shadow-xl z-20 dark:bg-bg-elevated dark:border-border-subtle">
+              <div className="mt-1 rounded-xl border md:absolute md:right-0 md:z-20 md:mt-2 md:w-56 md:shadow-xl border-[#E5DEC9] bg-white p-1.5 dark:bg-bg-elevated dark:border-border-subtle">
                 <button
                   type="button"
                   onClick={() => {
@@ -204,7 +257,7 @@ export function TestTrackerView() {
             )}
           </div>
 
-          <Button variant="primary" onClick={() => { setMSubject(subjectOptions[0] ?? ''); setManualOpen(true); }}>
+          <Button variant="primary" onClick={openManualTest}>
             <Plus className="h-4 w-4" />
             Add Manual Test
           </Button>
@@ -214,147 +267,39 @@ export function TestTrackerView() {
       {exportError && <p role="alert" className="text-sm text-danger-text">{exportError}</p>}
 
       <MetricGrid>
-        <MetricTile label="Total Tests" value={stats.total}
-          onClick={() => { setViewAllDates(true); setStatusFilter('all'); setSubjectFilter(''); }} />
-        <MetricTile label="Pending Scores" value={stats.pending} valueClassName="text-danger-text"
-          onClick={() => { setViewAllDates(true); setStatusFilter('pending'); setSubjectFilter(''); }} />
-        <MetricTile label="Test Average" value={`${stats.averagePct}%`} valueClassName="text-success-text"
-          onClick={() => { setViewAllDates(true); setStatusFilter('graded'); setSubjectFilter(''); }} />
-        <MetricTile label="Focus Subject" value={stats.weakest?.subject ?? 'All Strong'} valueClassName="text-xl sm:text-2xl"
-          detail={stats.weakest ? `${stats.weakest.averagePct}% average` : undefined}
-          onClick={() => {
-            setViewAllDates(true);
-            setStatusFilter(stats.weakest ? 'all' : 'graded');
-            setSubjectFilter(stats.weakest?.subject ?? '');
-          }} />
+        <MetricTile label="Total Tests" value={stats.total} icon={ClipboardList} />
+        <MetricTile label="Pending Scores" value={stats.pending} icon={Clock} tone="attention" />
+        <MetricTile label="Test Average" value={`${stats.averagePct}%`} icon={Award} tone="success" />
+        <MetricTile label="Focus Subject" value={stats.weakest?.subject ?? 'All Strong'} icon={Target}
+          detail={stats.weakest ? `${stats.weakest.averagePct}% average` : undefined} valueClassName="text-xl sm:text-2xl" />
       </MetricGrid>
 
-      {/* Filters */}
-      <Card className="p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Search Bar + Day-Wise Navigation Controls Directly Beside It */}
-          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0 basis-full sm:basis-72">
-            <div className="relative flex-1 min-w-0 basis-48 max-w-sm">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B705C] dark:text-text-secondary" />
-              <Input
-                value={localSearch}
-                onChange={(e) => setLocalSearch(e.target.value)}
-                placeholder="Search tests by title, subject, or feedback..."
-                className="pl-9 rounded-full"
-              />
-            </div>
-
-            <div className="flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-[#E5DEC9] bg-[#FEFAE0]/60 px-2 py-1 dark:border-border-subtle dark:bg-bg-main sm:rounded-full">
-              <button
-                type="button"
-                onClick={() => shiftDate(-1)}
-                title="Previous Day"
-                aria-label="Previous Day"
-                className="flex h-7 w-7 items-center justify-center rounded-full text-[#6B705C] hover:bg-[#FAEDCD] hover:text-[#2B2D26] dark:text-text-secondary dark:hover:bg-bg-elevated dark:hover:text-text-primary transition-colors"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <input
-                type="date"
-                aria-label="Select test date"
-                value={selectedDate}
-                onChange={(e) => {
-                  setSelectedDate(e.target.value);
-                  setViewAllDates(false);
-                }}
-                className="min-h-11 min-w-0 bg-transparent px-1 text-xs font-bold text-[#2B2D26] focus:outline-none dark:text-text-primary"
-              />
-              <button
-                type="button"
-                onClick={() => shiftDate(1)}
-                title="Next Day"
-                aria-label="Next Day"
-                className="flex h-7 w-7 items-center justify-center rounded-full text-[#6B705C] hover:bg-[#FAEDCD] hover:text-[#2B2D26] dark:text-text-secondary dark:hover:bg-bg-elevated dark:hover:text-text-primary transition-colors"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedDate(toIsoDate(new Date()));
-                  setViewAllDates(false);
-                }}
-                className={cn(
-                  'rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors',
-                  !viewAllDates && selectedDate === toIsoDate(new Date())
-                    ? 'bg-[#D4A373] text-[#2B2D26] dark:bg-accent-secondary dark:text-bg-main'
-                    : 'text-[#6B705C] hover:bg-[#FAEDCD] dark:text-text-secondary dark:hover:bg-bg-elevated'
-                )}
-              >
-                Today
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewAllDates((v) => !v)}
-                className={cn(
-                  'hidden rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors md:inline-flex',
-                  viewAllDates
-                    ? 'bg-[#3A422E] text-[#FEFAE0] dark:bg-accent-primary dark:text-bg-main'
-                    : 'text-[#6B705C] hover:bg-[#FAEDCD] dark:text-text-secondary dark:hover:bg-bg-elevated'
-                )}
-              >
-                All Dates
-              </button>
-            </div>
-          </div>
-
-          <FilterDropdown className="w-full md:hidden" label="Dates" value={viewAllDates ? 'all' : 'selected'}
-            onChange={(value) => setViewAllDates(value === 'all')}
-            options={[{ value: 'selected', label: 'Selected date' }, { value: 'all', label: 'All dates' }]} />
-          <FilterDropdown className="w-full md:hidden" label="Status" value={statusFilter}
-            onChange={setStatusFilter} options={statusOptions} />
-          <div className="hidden flex-wrap md:flex items-center gap-1.5">
-            {statusOptions.map((pill) => (
-              <button
-                key={pill.value}
-                type="button"
-                aria-pressed={statusFilter === pill.value}
-                onClick={() => setStatusFilter(pill.value)}
-                className={cn(
-                  'rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors',
-                  statusFilter === pill.value
-                    ? 'bg-[#3A422E] text-[#FEFAE0] dark:bg-accent-primary dark:text-bg-main'
-                    : 'bg-[#FEFAE0] border border-[#E5DEC9] text-[#6B705C] hover:bg-[#FAEDCD] dark:bg-bg-elevated dark:border-border-subtle dark:text-text-secondary dark:hover:bg-border-subtle'
-                )}
-              >
-                {pill.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <FilterDropdown className="md:hidden" label="Subject" value={subjectFilter} onChange={setSubjectFilter}
+      <FilterBar>
+        <FilterDate value={selectedDate} onShift={shiftDate} onChange={(value) => {
+          if (value) setSelectedDate(value);
+          setViewAllDates(false);
+        }} />
+        <FilterSearch value={localSearch} onChange={setLocalSearch} placeholder="Title, subject, or feedback" />
+        <FilterDropdown className="flex-[1_1_9rem]" label="Subject" value={subjectFilter} onChange={setSubjectFilter}
           options={subjects.map((subj) => ({ value: subj, label: subj || 'All subjects' }))} />
-        <div className="hidden flex-wrap items-center gap-1.5 md:flex border-t border-[#EDE6D0] dark:border-border-subtle pt-3">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B705C] dark:text-text-secondary mr-1">
-            Subject:
-          </span>
-          {subjects.map((subj) => (
-            <button
-              key={subj}
-              aria-pressed={subjectFilter === subj}
-              type="button"
-              onClick={() => setSubjectFilter(subj)}
-              className={cn(
-                'rounded-full px-3 py-1 text-xs font-semibold transition-colors',
-                subjectFilter === subj
-                  ? 'bg-[#D4A373] text-[#2B2D26] dark:bg-accent-secondary dark:text-bg-main'
-                  : 'bg-[#F6F1DF] text-[#6B705C] hover:bg-[#E9EDC9] dark:bg-bg-elevated dark:text-text-secondary dark:hover:bg-border-subtle'
-              )}
-            >
-              {subj || 'All'}
-            </button>
-          ))}
-        </div>
-      </Card>
+        <FilterDropdown className="flex-[1_1_9rem]" label="Status" value={statusFilter}
+          onChange={setStatusFilter} options={statusOptions} />
+        <FilterDropdown className="flex-[1_1_9rem]" label="Date range"
+          value={viewAllDates ? 'all' : selectedDate === today ? 'today' : 'selected'}
+          onChange={(value) => {
+            if (value === 'today') setSelectedDate(today);
+            setViewAllDates(value === 'all');
+          }}
+          options={[
+            { value: 'selected', label: 'Selected date' }, { value: 'today', label: 'Today' }, { value: 'all', label: 'All dates' },
+          ]} />
+      </FilterBar>
 
       {/* Test Scorecard Table */}
-      <Card className="overflow-hidden">
+      <Card className="tracker-panel min-w-0 overflow-hidden">
+        <SectionHeading title="Scorecard" icon={ClipboardList}
+          detail={`${filteredTests.length} ${filteredTests.length === 1 ? 'test' : 'tests'} shown`}
+          className="border-b border-border-subtle px-4 py-3 sm:px-5" />
         <div className="min-w-0 overflow-x-auto">
           <table role="table" className="tracker-table w-full text-left text-sm">
             <thead role="rowgroup" className="bg-[#FAEDCD]/65 text-xs font-bold uppercase tracking-wider text-[#6B705C] border-b border-[#EDE6D0] dark:bg-bg-elevated dark:text-text-secondary dark:border-border-subtle">
@@ -416,30 +361,17 @@ export function TestTrackerView() {
                       </td>
 
                       <td role="cell" data-label="Subject" className="px-4 py-3.5 whitespace-nowrap">
-                        <span
-                          className={cn(
-                            'inline-flex flex-wrap items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold',
-                            subjStyle.bg,
-                            subjStyle.text
-                          )}
-                        >
-                          <span
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: subjStyle.dot }}
-                          />
-                          {test.subject || 'Uncategorized'}
-                        </span>
+                        <SubjectBadge subject={test.subject} badgeStyle={subjStyle} className="flex-wrap" />
                       </td>
 
                       <td role="cell" data-label="Test title & notes" className="px-4 py-3.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-xs sm:text-sm text-[#2B2D26] dark:text-text-primary">
-                            {test.title}
-                          </span>
-                          <Badge tone="neutral" className="text-[10px]">
-                            {test.source === 'pdf' ? 'Synced' : 'Manual'}
-                          </Badge>
-                        </div>
+                        <span className="font-bold text-xs sm:text-sm text-[#2B2D26] dark:text-text-primary">
+                          {test.title}
+                        </span>
+                        {syllabus.chapters.some(({ id }) => test.syllabusChapterIds?.includes(id)) &&
+                          <p className="text-xs text-text-secondary">{syllabus.chapters.filter(({ id }) => test.syllabusChapterIds?.includes(id))
+                            .map(({ title }) => title).join(' · ')}</p>}
+                        {test.revisionPlanId && <RevisionTestReadiness planId={test.revisionPlanId} />}
                         {test.notes && (
                           <p className="text-xs text-[#6B705C] dark:text-text-secondary mt-0.5 line-clamp-1">
                             {test.notes}
@@ -487,7 +419,7 @@ export function TestTrackerView() {
                         )}
                       </td>
 
-                      <td role="cell" data-label="Actions"
+                      <td role="cell" data-wide
                         className="px-4 py-3.5 text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
@@ -495,7 +427,8 @@ export function TestTrackerView() {
                           <button
                             type="button"
                             onClick={() => setEdit({ id: test.id, enterScore: false })}
-                            className="inline-flex items-center gap-1 rounded-full bg-[#E9EDC9] px-2.5 py-1 text-xs font-bold text-[#3A422E] hover:bg-[#CCD5AE] dark:text-accent-secondary dark:bg-success-bg dark:hover:bg-bg-elevated"
+                            aria-label={`Edit ${test.title}`}
+                            className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full bg-[#E9EDC9] px-2.5 py-1 text-xs font-bold text-[#3A422E] hover:bg-[#CCD5AE] dark:text-accent-secondary dark:bg-success-bg dark:hover:bg-bg-elevated"
                           >
                             <Edit3 className="h-3 w-3" />
                             Edit
@@ -530,10 +463,10 @@ export function TestTrackerView() {
       >
         <form onSubmit={handleAddManualTest} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-[#2B2D26] mb-1.5 dark:text-text-primary">
-              Test Title
+            <label htmlFor="manual-test-title" className="block text-xs font-semibold text-[#2B2D26] mb-1.5 dark:text-text-primary">
+              Test Title<RequiredMark />
             </label>
-            <Input
+            <Input id="manual-test-title"
               required
               value={mTitle}
               onChange={(e) => setMTitle(e.target.value)}
@@ -552,10 +485,11 @@ export function TestTrackerView() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#2B2D26] mb-1.5 dark:text-text-primary">
-                Date
+              <label htmlFor="manual-test-date" className="block text-xs font-semibold text-[#2B2D26] mb-1.5 dark:text-text-primary">
+                Date<RequiredMark />
               </label>
               <Input
+                id="manual-test-date"
                 type="date"
                 required
                 value={mDate}
@@ -563,6 +497,9 @@ export function TestTrackerView() {
               />
             </div>
           </div>
+
+          <SyllabusTestLinks value={mChapters} onChange={setMChapters} />
+          <RevisionTestLink value={revisionPlanId} onChange={setRevisionPlanId} />
 
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -573,25 +510,30 @@ export function TestTrackerView() {
                 type="number"
                 step="0.5"
                 min="0"
+                max={mMaxMarks.trim() !== '' && Number(mMaxMarks) > 0 ? mMaxMarks : undefined}
                 value={mMarks}
-                onChange={(e) => setMMarks(e.target.value)}
+                onChange={(e) => { setMMarks(e.target.value); setManualError(''); }}
                 placeholder="Leave blank if pending"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#2B2D26] mb-1.5 dark:text-text-primary">
-                Total Marks
+              <label htmlFor="manual-test-total" className="block text-xs font-semibold text-[#2B2D26] mb-1.5 dark:text-text-primary">
+                Total Marks{mMarks.trim() !== '' && <RequiredMark />}
               </label>
               <Input
                 type="number"
                 step="0.5"
+                id="manual-test-total"
                 min="1"
+                required={mMarks.trim() !== ''}
                 value={mMaxMarks}
-                onChange={(e) => setMMaxMarks(e.target.value)}
+                onChange={(e) => { setMMaxMarks(e.target.value); setManualError(''); }}
                 placeholder="50"
               />
             </div>
           </div>
+
+          {manualError && <p role="alert" className="text-sm text-danger-text">{manualError}</p>}
 
           <div>
             <label className="block text-xs font-semibold text-[#2B2D26] mb-1.5 dark:text-text-primary">

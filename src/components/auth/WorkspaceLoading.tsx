@@ -7,7 +7,7 @@ export function WorkspaceLoading({ error, retry, children }: {
   error?: string; retry?: () => void; children?: ReactNode;
 }) {
   return (
-    <div className="workspace-loading grid min-h-dvh place-items-center p-4">
+    <div className="mobile-app workspace-loading grid min-h-dvh place-items-center p-4">
       {error ? (
         <Card className="w-full max-w-md space-y-4 p-5">
           <h1 className="text-xl font-bold">Couldn’t connect</h1>
@@ -18,7 +18,7 @@ export function WorkspaceLoading({ error, retry, children }: {
           </div>
         </Card>
       ) : (
-        <div role="status" aria-label="Loading Schedular"
+        <div role="status" aria-label="Loading Scheduler"
           className="size-10 animate-spin rounded-full border-[3px] border-[#ccd5ae]/50 border-t-[#d4a373] motion-reduce:animate-none" />
       )}
     </div>

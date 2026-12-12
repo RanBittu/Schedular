@@ -1,10 +1,10 @@
 import { SecretField } from '@/components/ui/SecretField';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import { plainText } from '@/utils/plainText';
 import { supabase } from '@/services/cloud';
 import { useTheme } from '@/store/ThemeContext';
-import { Button, Card, Input } from '@/components/ui/Primitives';
+import { RequiredMark, Button, Card, Input } from '@/components/ui/Primitives';
 import { SchedulerLogo } from '@/components/ui/SchedulerLogo';
 import { HomeLink } from '@/components/ui/HomeLink';
 
@@ -41,7 +41,7 @@ function authErrorMessage(failure: unknown, confirmation = false) {
   return 'Sign-in could not be completed. Try again or contact Scheduler support.';
 }
 
-export function AuthView({ initiallyCreating = false }: { initiallyCreating?: boolean }) {
+export function AuthView({ initiallyCreating = false, signInExtra }: { initiallyCreating?: boolean; signInExtra?: ReactNode }) {
   const { isDark, toggleTheme } = useTheme();
   const [create, setCreate] = useState(initiallyCreating);
   const [name, setName] = useState('');
@@ -157,7 +157,7 @@ export function AuthView({ initiallyCreating = false }: { initiallyCreating?: bo
   };
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-bg-main p-5 text-text-primary">
+    <main className="mobile-app grid min-h-dvh place-items-center bg-bg-main p-5 text-text-primary">
       <Button className="absolute right-5 top-5" variant="outline" aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme}>
         {isDark ? <Sun size={16} /> : <Moon size={16} />}
       </Button>
@@ -169,23 +169,26 @@ export function AuthView({ initiallyCreating = false }: { initiallyCreating?: bo
           <HomeLink />
         </div>
         <h1 className="text-2xl font-extrabold">{create ? 'Create account' : 'Log in'}</h1>
-        <form noValidate className="space-y-3" onSubmit={(event) => void submit(event)}>
-          {create && <label className="block text-sm font-semibold">Name<Input className="mt-1" autoComplete="name" required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} /></label>}
-          <label className="block text-sm font-semibold">Email<Input className="mt-1" type="email" autoComplete="email" maxLength={254} required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
-          <SecretField key={String(create)} id="auth-password" label="Password" password
-            autoComplete={create ? 'new-password' : 'current-password'} required minLength={create ? 8 : undefined}
-            value={password} onChange={(event) => setPassword(event.target.value)} />
-          {error && <p role="alert" className="rounded-lg bg-danger-bg p-2 text-sm text-danger-text">{error}</p>}
-          {message && <p role="status" className="text-sm text-success-text">{message}</p>}
-          {resendEmail && <Button type="button" variant="outline" disabled={pending} onClick={() => void resend()}>Resend verification email</Button>}
-          <Button type="submit" className="w-full" disabled={pending}>{create ? 'Create account' : 'Log in'}</Button>
-          <Button type="button" className="w-full !gap-3 !border-[#dadce0] !bg-white !text-[#1f1f1f] hover:!bg-[#f4f7ff]" variant="outline" disabled={pending} onClick={() => void google()}>
-            <img src="/brand/google-g.svg" alt="" width={18} height={18} />Continue with Google
-          </Button>
-        </form>
-        <button type="button" className="text-sm font-semibold text-text-secondary underline" disabled={pending} onClick={() => { setCreate(!create); setPassword(''); setError(''); setMessage(''); setResendEmail(''); }}>
-          {create ? 'Already have an account? Log in' : 'New to Scheduler? Create an account'}
-        </button>
+        {supabase ? <>
+          <form noValidate className="space-y-3" onSubmit={(event) => void submit(event)}>
+            {create && <label className="block text-sm font-semibold">Name<RequiredMark /><Input className="mt-1" autoComplete="name" required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} /></label>}
+            <label className="block text-sm font-semibold">Email<RequiredMark /><Input className="mt-1" type="email" autoComplete="email" maxLength={254} required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+            <SecretField key={String(create)} id="auth-password" label="Password" name="password"
+              autoComplete={create ? 'new-password' : 'current-password'} required minLength={create ? 8 : undefined}
+              value={password} onChange={(event) => setPassword(event.target.value)} />
+            {error && <p role="alert" className="rounded-lg bg-danger-bg p-2 text-sm text-danger-text">{error}</p>}
+            {message && <p role="status" className="text-sm text-success-text">{message}</p>}
+            {resendEmail && <Button type="button" variant="outline" disabled={pending} onClick={() => void resend()}>Resend verification email</Button>}
+            <Button type="submit" className="w-full" disabled={pending}>{create ? 'Create account' : 'Log in'}</Button>
+            <Button type="button" className="w-full !gap-3 !border-[#dadce0] !bg-white !text-[#1f1f1f] hover:!bg-[#f4f7ff]" variant="outline" disabled={pending} onClick={() => void google()}>
+              <img src="/brand/google-g.svg" alt="" width={18} height={18} />Continue with Google
+            </Button>
+          </form>
+          <button type="button" className="text-sm font-semibold text-text-secondary underline" disabled={pending} onClick={() => { setCreate(!create); setPassword(''); setError(''); setMessage(''); setResendEmail(''); }}>
+            {create ? 'Already have an account? Log in' : 'New to Scheduler? Create an account'}
+          </button>
+        </> : <a className="block text-sm font-semibold underline" href="/app?local=1">Open local workspace</a>}
+        {signInExtra}
       </Card>
     </main>
   );

@@ -1,8 +1,14 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  BookOpen, CalendarDays, ChartNoAxesCombined, ChevronDown, ClipboardCheck, FileUp, LayoutDashboard, ListTodo,
-  Pencil, Settings, Timer, UserRound, type LucideIcon,
+  ArrowUpRight, BookOpen, BookOpenCheck, CalendarDays, ChartNoAxesCombined, ChevronDown, ClipboardCheck, History, LayoutDashboard, ListTodo,
+  CheckCircle2, Pencil, Search, Settings, Shield, Table2, Timer, UserRound, type LucideIcon,
 } from 'lucide-react';
+import { useScheduler } from '@/store/SchedulerContext';
+import { useTheme, type ThemeMode } from '@/store/ThemeContext';
+import { Button, Input } from '@/components/ui/Primitives';
+import { timetableModeFor, timetableModes } from '@/services/timetableModes';
+import { isReviewUseCase } from '@/services/workspaceModes';
+import type { ActiveView } from '@/types/scheduler';
 import { userGuideLabel } from './workspacePages';
 import './userGuide.css';
 
@@ -14,70 +20,76 @@ type GuideSection = {
   screen: string;
   controls: { label: string; caption: string; kind?: 'action' | 'select' | 'field' | 'checked' }[];
   chart?: boolean;
+  view?: ActiveView;
 };
 
-const sections: GuideSection[] = [
+type GuideWorkspace = Pick<ReturnType<typeof useScheduler>,
+  'useCase' | 'workspaceLabels' | 'hasAcademicTracking' | 'subjectOptions' | 'isViewAvailable'>;
+
+const guideSections = ({ useCase, workspaceLabels: labels, hasAcademicTracking, subjectOptions, isViewAvailable }: GuideWorkspace): GuideSection[] => ([
   {
-    id: 'account-profile', title: 'Account & profile setup', icon: UserRound, screen: 'Create Profile',
+    id: 'account-profile', view: 'settings', title: 'Getting started with your profile', icon: UserRound, screen: 'Create Profile',
     steps: [
-      'Choose Create account on the homepage. Enter your name, email and a password of at least eight characters. Open the verification link in your inbox, then log in if prompted. You can also continue with Google.',
-      'Choose Study, Work, Personal or Hybrid. Enter a display name, pick Class / Exam Prep and choose a profile avatar. Study profiles require a class or exam during first-time setup.',
-      'Enable Daily Planner, To-do List, or both and finish creating your profile. Use the profile menu in the top bar to switch profiles, add another profile or open Profile & Planners.',
+      'Select Get Started or Log In on the homepage. Verify your email if prompted, or continue with Google.',
+      'Choose Study, Work, Personal or Hybrid. Add a display name and avatar.',
+      ...(useCase === 'study' ? ['Choose a class or exam for your first Study profile. For Olympiad / NTSE, also choose the specific exam.'] : []),
+      'Use the top-bar profile menu to switch or add profiles. Each account supports up to five.',
+      'On mobile, use the bottom bar and More to find other pages. Open the three-dot Quick Actions menu for page actions.',
     ],
     controls: [
-      { label: 'Study / Academics', caption: 'Workspace type', kind: 'select' },
-      { label: 'Class / Exam Prep', caption: 'Grouped school and exam options', kind: 'select' },
-      { label: 'Daily Planner', caption: 'Enable the tools you want', kind: 'checked' },
+      { label: labels.label, caption: 'Workspace type', kind: 'select' },
+      ...(useCase === 'study' ? [{ label: 'Class / Exam Prep', caption: 'School Classes (NCERT) and exam options', kind: 'select' as const }] : []),
+      { label: 'Display name', caption: 'Name shown in your workspace', kind: 'field' },
     ],
   },
   {
-    id: 'import', title: 'Import a timetable or enter it manually', icon: FileUp, screen: 'Import your timetable PDF',
+    id: 'universal-search', title: 'Find anything in your workspace', icon: Search, screen: 'Universal Search',
     steps: [
-      'On Dashboard, select Import Schedule PDF. This is available in Study workspaces and in other workspaces with academic PDF sync enabled in Settings.',
-      'Select a PDF, PNG, JPEG or WebP up to 20 MB. If shared import is unavailable, open Gemini API key, paste your own key, then retry. Use manual entry in the import dialog if you prefer to type the rows yourself.',
-      'In the preview, verify every date, category, topic and test flag. Fix or remove incorrect rows, then confirm. Matching existing sessions are skipped. Test rows appear in the academic scorecard.',
-      'To add a single session or several sessions on one date, open Daily Planner, select the day and use Add Session.',
+      'Open Search in the top bar.',
+      'Enter a page, action, profile name or saved entry.',
+      'Select a result to open it. Use Show more results to keep browsing.',
     ],
-    controls: [
-      { label: 'Import Schedule PDF', caption: 'Dashboard shortcut', kind: 'action' },
-      { label: 'Choose a timetable file', caption: 'Upload or use manual entry', kind: 'field' },
-      { label: 'Date · Subject · Topic · Test', caption: 'Check extracted rows before confirming', kind: 'field' },
-    ],
+    controls: [{ label: 'Search…', caption: 'Find pages, menus and saved entries', kind: 'field' }],
   },
   {
-    id: 'dashboard', title: 'Dashboard overview', icon: LayoutDashboard, screen: 'Dashboard',
+    id: 'dashboard', view: 'dashboard', title: 'Dashboard overview', icon: LayoutDashboard, screen: 'Dashboard',
     steps: [
-      'Start on Dashboard to see check-ins, upcoming items and catch-up work. Study workspaces also show attendance, syllabus progress and recent test results.',
-      'When To-do List is enabled, type a task and select Add task to schedule it today. Check or uncheck today’s tasks here or in the full list. View all opens the day-by-day list.',
-      'Use the weekly calendar to review sessions or add one to an empty day. Open Weekly Planner to browse the week by category or use the Focus Timer shortcut to start a session.',
+      'Use the action beside a card heading to open its page or log an entry.',
+      'Add or check off today’s tasks in the To-do card.',
+      'Open Weekly Planner from the weekly schedule card. On mobile, tap a date in the seven-day strip.',
+      'Open a session card, or select Add session on an empty date.',
     ],
     controls: [
-      { label: 'Weekly Planner', caption: 'Open the weekly schedule', kind: 'action' },
+      { label: 'Open Weekly Planner', caption: 'To the right of the weekly schedule heading', kind: 'action' },
       { label: 'Review chapter notes', caption: 'Toggle a task in the Dashboard card', kind: 'checked' },
       { label: 'View all', caption: 'Open To-do List', kind: 'action' },
     ],
   },
   {
-    id: 'daily-attendance', title: 'Daily Planner, weekly schedule & attendance', icon: CalendarDays, screen: 'Daily Planner',
+    id: 'daily-attendance', view: 'planner', title: 'Daily Planner, weekly schedule & attendance', icon: CalendarDays, screen: labels.planner,
     steps: [
-      'Choose a date with the calendar or arrows. Select Add Session, enter a category and topic, and flag it as a test or review when applicable. Add more rows for the same day before confirming.',
-      'Use completion controls as you work. Open the pencil beside a session in Daily or Weekly Planner to correct its date, category, topic, status or notes. Linked assessments follow session title, date and category changes.',
-      'Open Attendance Tracker or your workspace’s check-in page. Select a date and mark it present, absent or holiday. Use the row controls to correct or clear the status and the pencil to edit notes. Filter by status to check your history.',
-      'Use the catch-up controls to mark missed work as caught up. To start a new plan, open Profile & Planners → Planner Management. Edit an archive’s name and modes, or reactivate it to work on its saved sessions.',
+      `In ${labels.planner}, pick a date and select Add Session. Choose a ${labels.category.toLowerCase()} and enter a topic.`,
+      'Use the pencil to edit a session and the status control to mark progress.',
+      'With Timetable Studio enabled, matching slots appear automatically from today onward. Edits here apply to that date only.',
+      'In Weekly Planner, choose a date or open a session card to see its details.',
+      ...(isViewAvailable('attendance') ? [
+        `Open ${labels.attendance} and choose ${useCase === 'study' ? 'Mark Today Present' : 'Check in Today'}. Use Log attendance for another date.`,
+        'Choose Weekly or Monthly in statistics, then select the period and year. Sort history with Date & Day, or the sort button on mobile.',
+      ] : []),
     ],
     controls: [
       { label: '30 Nov · Today', caption: 'Navigate or choose a day', kind: 'select' },
       { label: 'Add Session', caption: 'Create a session for the selected date', kind: 'action' },
       { label: 'Edit session', caption: 'Open the pencil on a session row' },
-      { label: 'Present · Absent · Holiday', caption: 'Set attendance on the check-in page', kind: 'field' },
+      { label: [labels.present, labels.absent, 'Holiday'].join(' · '), caption: 'Set a status in ' + labels.attendance, kind: 'field' },
     ],
   },
   {
-    id: 'tasks', title: 'To-do List & task rollover', icon: ListTodo, screen: 'To-do List',
+    id: 'tasks', view: 'todos', title: 'To-do List & task rollover', icon: ListTodo, screen: 'To-do List',
     steps: [
-      'Open To-do List and choose today or a future date. Add a title, pick a category and priority, and select Add.',
-      'Check a task to complete it or uncheck to reopen it. Use the status filter to show remaining or completed tasks. Select the pencil to change its title, category, priority or due date.',
-      'With rollover enabled, unfinished tasks move to today and keep their original due date. To keep unfinished tasks on their scheduled day, turn off Roll unfinished tasks over to today in Settings.',
+      `Pick a date, enter a title, select a ${labels.category.toLowerCase()} and priority, then select Add.`,
+      'Check a task to finish it. Use the pencil to edit it or the status filter to find it.',
+      'Control unfinished task rollover under Settings → Preferences.',
     ],
     controls: [
       { label: 'All tasks', caption: 'Filter by completion', kind: 'select' },
@@ -86,24 +98,25 @@ const sections: GuideSection[] = [
     ],
   },
   {
-    id: 'deadlines', title: 'Deadlines & reviews', icon: ClipboardCheck, screen: 'Deadlines & Reviews',
+    id: 'deadlines', view: 'tests', title: labels.tracker, icon: ClipboardCheck, screen: labels.tracker,
     steps: [
-      'In Work, open Deadlines & Reviews. In Hybrid, open Milestone Tracker. Enter a title, choose its category and due date, then select Add.',
-      'Use the category and status filters to find an entry. Open Edit to change its details, add notes, choose a priority or set the status.',
-      'Use the checkmark to complete an entry and the reopen control to return it to the open list. On Dashboard, review upcoming work and items that need attention.',
+      `In ${labels.tracker}, enter a title, ${labels.category.toLowerCase()} and due date, then select Add.`,
+      'Use Edit to change priority, notes or status.',
+      'Use the checkmark to complete an entry or the reopen control to bring it back.',
     ],
     controls: [
-      { label: 'Project · Due date', caption: 'Set the category and date', kind: 'select' },
+      { label: labels.category + ' · Due date', caption: 'Set the category and date', kind: 'select' },
       { label: 'Add', caption: 'Create the deadline or review', kind: 'action' },
       { label: 'Edit', caption: 'Change priority, notes or status' },
     ],
   },
   {
-    id: 'tests', title: 'Test Tracker & performance charts', icon: ChartNoAxesCombined, screen: 'Test Tracker',
+    id: 'tests', view: 'tests', title: 'Test Tracker & performance charts', icon: ChartNoAxesCombined, screen: 'Test Tracker',
     steps: [
-      'Open Test Tracker in Study. In a Work or Hybrid workspace with academic PDF sync, open Academic scorecard from the review page.',
-      'Add a manual test or find a scheduled assessment. Select Edit, set Status to Graded and enter marks obtained and maximum marks. Add revision notes if useful. If the test was cancelled, choose Not conducted.',
-      'Filter by date, category or status to find results. Use Dashboard’s performance chart to review recent graded tests and filter by subject, or export scores from Test Tracker.',
+      useCase === 'study' ? 'Open Test Tracker and add or select a test.' : 'Open Academic scorecard from the review page and add or select a test.',
+      'Select Edit, set Status to Graded, and enter the marks obtained and maximum marks.',
+      ...(useCase === 'study' ? ['Link a revision plan or syllabus chapters when adding or editing the test.'] : []),
+      'Filter results in Test Tracker, export scores, or view the Dashboard performance chart.',
     ],
     controls: [
       { label: 'All subjects', caption: 'Narrow scores or chart results', kind: 'select' },
@@ -112,33 +125,124 @@ const sections: GuideSection[] = [
     chart: true,
   },
   {
-    id: 'focus', title: 'Focus Timer', icon: Timer, screen: 'Focus Timer',
+    id: 'syllabus', view: 'syllabus', title: 'Track your syllabus', icon: BookOpenCheck, screen: 'Syllabus Tracker',
     steps: [
-      'Open Focus Timer and choose a category. Enter the session length in hours, minutes and seconds or use an available preset.',
-      'Start the countdown. Pause when you step away and resume to continue. Reset clears the current countdown.',
-      'At the end, the timer records the finished session under Recent focus sessions. Change the default duration and ringtone length in Settings.',
+      'Open Syllabus Tracker. On mobile, tap Syllabus or find it under More.',
+      'On mobile, the plus, sliders and download icons to the right of the page title open Add chapter, Manage syllabus and Export checklist.',
+      'Use Add chapter for one chapter. Open Manage syllabus for Bulk paste, presets or reset options.',
+      'Choose a subject in the left column on desktop or use the Subject dropdown on phones and tablets. Select Clear filter to return to the full checklist.',
+      'Each Study profile can use one syllabus preset. Open Manage syllabus → Edit or change preset to update subjects or courses, choose another preset, or paste one. Select Replace with current to apply your selection.',
+      'Replacing a preset removes preset chapters outside the new selection and hides previous preset subjects with no remaining chapters. Chapters you added by hand and progress on matching chapters are kept.',
+      'Check off chapters or expand Sub-topics to track them individually.',
+      'Use Schedule to send material to an enabled planner or to-do list. Use Study now to open Focus Timer.',
+      'Select Export checklist to download PDF, Excel or CSV.',
     ],
     controls: [
-      { label: 'Maths', caption: 'Choose the focus category', kind: 'select' },
-      { label: '00 : 25 : 00', caption: 'Hours, minutes and seconds', kind: 'field' },
-      { label: 'Start', caption: 'Start or resume the countdown', kind: 'action' },
+      { label: 'Clear filter', caption: 'Show chapters across all subjects', kind: 'action' },
+      { label: 'Manage syllabus', caption: 'Import chapters, delete selected material, or reset the syllabus', kind: 'action' },
+      { label: 'Schedule', caption: 'Create a linked session or to-do', kind: 'action' },
+      { label: 'Study now', caption: 'Prefill chapter in Focus Timer', kind: 'action' },
     ],
   },
   {
-    id: 'settings', title: 'Auto-saving settings', icon: Settings, screen: 'Settings & Integrations',
+    id: 'revision', view: 'syllabus', title: 'Plan exam revision', icon: BookOpenCheck, screen: 'Revision Tracker',
     steps: [
-      'Choose your workspace type and planner tools. Keep at least one planner active. Switch Dark mode here or with the theme control in the top bar.',
-      'Open Manage profile and planners to update profile details. In the category manager, select Add for a new category or use the pencil to rename or recolor one. Choose Done to close the editor.',
-      'Set the focus duration, ringtone length and task rollover preference. Paste or clear a personal Gemini key to update it for this browser. On a phone or tablet use the eye button. On desktop click the field or press Alt+Enter (Option+Return on macOS).',
-      'Valid changes save automatically. Check Account & sync for cloud status and use Sync now to retry after a connection error. Account deletion permanently removes your account and workspace.',
+      'Use the buttons at the top of the page to switch between Syllabus Tracker and Revision Tracker.',
+      'Select New Revision Plan. On mobile, tap the + icon beside the Revision Tracker title to create your first plan. Once a plan exists, find the + icon beside the plan selector.',
+      'In the plan editor, set the dates and scope, choose syllabus material and subjects, then use Save Revision Plan at the bottom.',
+      'Use the Subject and Revision status dropdowns to filter the checklist. Choose Any subject to clear the subject filter.',
+      'Find plan action icons to the right of the filters or below them on smaller screens. Hover or use keyboard focus to see an icon’s name. Use Import Syllabus to bring material into an existing plan.',
+      'Mark R1 for concepts, R2 for practice and R3 for quick review.',
+      'Use Auto-Distribute to send remaining chapters to an enabled planner or to-do list.',
+      'Use Export to download the revision plan.',
     ],
     controls: [
-      { label: 'Dark mode', caption: 'Switch theme immediately', kind: 'checked' },
-      { label: 'Roll unfinished tasks over to today', caption: 'Choose how overdue tasks behave', kind: 'checked' },
+      { label: 'New Revision Plan', caption: 'Choose your exam dates and syllabus', kind: 'action' },
+      { label: 'Auto-Distribute', caption: 'Schedule the remaining chapters', kind: 'action' },
+    ],
+  },
+  {
+    id: 'timetable', view: 'timetable', title: 'Build a weekly timetable', icon: Table2, screen: 'Timetable Studio',
+    steps: [
+      'Set your dates and weekdays in Week setup, or choose a timetable preset.',
+      'Open Generate time slots and enter start time, end time and slot length. Leave Gap empty for zero.',
+      useCase === 'study'
+        ? 'Select a slot and choose a subject. Pick a syllabus chapter and topic, or enter a custom topic.'
+        : useCase === 'work'
+          ? 'Select a slot and enter a project and a meeting or task.'
+          : 'Select a slot and enter its category and activity details.',
+      'On mobile, choose the weekday before editing its slots.',
+      'Use Save as preset to reuse the timetable, or Manage presets to edit or remove a saved preset.',
+      'Use Duplicate day to copy slots, or export the timetable as PDF, Excel or CSV.',
+    ],
+    controls: [
+      { label: timetableModes[timetableModeFor(useCase)].presets[0].label, caption: 'Choose a timetable preset', kind: 'select' },
+      { label: 'Add time row', caption: 'Set a start and end time', kind: 'action' },
+      ...(useCase === 'study' ? [{ label: 'Chapter and Topic', caption: 'Choose study material from Syllabus Tracker', kind: 'select' as const }] : []),
+      { label: 'Save as preset', caption: 'Save the current timetable for reuse', kind: 'action' },
+      { label: 'Manage presets', caption: 'Rename, update or remove a custom preset', kind: 'action' },
+      { label: 'Duplicate day', caption: 'Copy the schedule from one day to another', kind: 'action' },
+    ],
+  },
+  {
+    id: 'focus', view: 'focus', title: 'Focus Timer & Stopwatch', icon: Timer, screen: 'Focus Timer',
+    steps: [
+      'Choose Timer or Stopwatch, select a focus category and press Start. Set a duration for Timer.',
+      'Use Pause and Start to pause or resume. Select Reset to save or discard elapsed time.',
+      ...(useCase === 'study' ? ['Select a revision plan and chapter before starting to log time against that chapter.'] : []),
+      'Completed countdowns save automatically. Open Study Log to review sessions.',
+    ],
+    controls: [
+      { label: subjectOptions[0] ?? 'Uncategorized', caption: 'Choose a focus ' + labels.category.toLowerCase(), kind: 'select' },
+      { label: '00 : 25 : 00', caption: 'Hours, minutes and seconds', kind: 'field' },
+      { label: 'Start', caption: 'Start or resume the session', kind: 'action' },
+    ],
+  },
+  {
+    id: 'app-changes', title: 'See what changed', icon: History, screen: 'App Changes Log',
+    steps: [
+      'Open App Changes Log from the desktop top bar or mobile More menu.',
+      'Select a timeline entry to read its changes.',
+      'Use Refresh to check for updates or select a commit ID to open it on GitHub.',
+    ],
+    controls: [
+      { label: 'Refresh', caption: 'Check GitHub for new commits', kind: 'action' },
+    ],
+  },
+  {
+    id: 'settings', view: 'settings', title: 'Customize your workspace in Settings', icon: Settings, screen: 'Settings',
+    steps: [
+      'Open Settings in the desktop sidebar or under More on mobile.',
+      'Use Profile & workspace to edit your profile, categories or planners.',
+      'Use Workspace features to choose your tools. Keep Daily Planner, To-do List or both enabled.',
+      'Open Preferences for appearance, focus timer defaults and task rollover.',
+      'On mobile, open Preferences → Mobile bottom bar to choose up to four shortcuts.',
+      'Check Account & sync for save status. Select Sync now to retry if needed.',
+    ],
+    controls: [
+      { label: 'Workspace features', caption: 'Choose which tools appear in this profile', kind: 'checked' },
       { label: 'Cloud sync is up to date.', caption: 'Check sync status under Account & sync', kind: 'field' },
     ],
   },
-];
+  {
+    id: 'privacy', view: 'settings', title: 'Privacy, exports & account deletion', icon: Shield, screen: 'Settings',
+    steps: [
+      'Check Account & sync for pending changes before signing out on a shared device.',
+      'Use Reset local workspace under Account & sync to erase data stored in this browser.',
+      'Download any reports or timetables you want to keep before deleting your account.',
+      'Go to Account & sync → Danger zone, select Delete Account, and type DELETE. This permanently erases your account and workspace.',
+    ],
+    controls: [
+      { label: 'Sync now', caption: 'Retry saving pending cloud changes', kind: 'action' },
+      { label: 'Delete Account', caption: 'Permanently remove your Scheduler account and workspace', kind: 'action' },
+    ],
+  },
+] satisfies GuideSection[]).filter(({ id, view }) => {
+  if (view && !isViewAvailable(view) && id !== 'daily-attendance') return false;
+  if (id === 'deadlines') return isReviewUseCase(useCase);
+  if (id === 'tests') return hasAcademicTracking || useCase === 'study';
+  return true;
+});
 
 function Walkthrough({ section, dark }: { section: GuideSection; dark: boolean }) {
   const { screen, controls, icon: Icon, chart } = section;
@@ -165,30 +269,115 @@ function Walkthrough({ section, dark }: { section: GuideSection; dark: boolean }
   </figure>;
 }
 
-export function UserGuideView() {
+function ThemedWalkthrough({ section, theme }: { section: GuideSection; theme: ThemeMode }) {
+  const [previewTheme, setPreviewTheme] = useState(theme);
+  return <div className="min-w-0 space-y-2">
+    <div role="group" aria-label="Preview theme" className="flex flex-wrap gap-1">
+      <Button size="sm" variant={previewTheme === 'light' ? 'secondary' : 'ghost'}
+        aria-pressed={previewTheme === 'light'} onClick={() => setPreviewTheme('light')}>Light preview</Button>
+      <Button size="sm" variant={previewTheme === 'dark' ? 'secondary' : 'ghost'}
+        aria-pressed={previewTheme === 'dark'} onClick={() => setPreviewTheme('dark')}>Dark preview</Button>
+    </div>
+    <Walkthrough section={section} dark={previewTheme === 'dark'} />
+  </div>;
+}
+
+const quickStart = [
+  { id: 'account-profile', label: 'Set up your profile', icon: UserRound },
+  { id: 'daily-attendance', label: 'Plan your week', icon: CalendarDays },
+  { id: 'focus', label: 'Log a focus session', icon: Timer },
+];
+
+export function UserGuideView({ onOpenWeeklyPlanner }: { onOpenWeeklyPlanner: () => void }) {
+  const workspace = useScheduler();
+  const { setActiveView, isViewAvailable } = workspace;
+  const { theme } = useTheme();
+  const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState<string>();
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
   const heading = useRef<HTMLHeadingElement>(null);
+  const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const matching = guideSections(workspace).filter(({ title, screen, steps, controls }) => {
+    const content = [title, screen, ...steps, ...controls.flatMap(({ label, caption }) => [label, caption])].join(' ').toLowerCase();
+    return terms.every((term) => content.includes(term));
+  });
+  const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
   useEffect(() => { heading.current?.focus(); }, []);
-  return <article className="mx-auto max-w-6xl space-y-6 pb-8" aria-labelledby="scheduler-guide-title">
-    <header className="space-y-2">
-      <BookOpen size={24} className="text-accent-primary" aria-hidden="true" />
-      <h1 id="scheduler-guide-title" ref={heading} tabIndex={-1} className="text-3xl font-extrabold tracking-tight sm:text-4xl">{userGuideLabel}</h1>
-      <p className="text-sm text-text-secondary">Use the steps and screen previews below to set up and use Scheduler.</p>
+
+  return <article className="mx-auto max-w-5xl space-y-5 pb-8" aria-labelledby="scheduler-guide-title">
+    <header className="manual-hero relative overflow-hidden rounded-[28px] border border-border-subtle p-5 sm:p-8">
+      <div className="relative z-10 max-w-xl">
+        <span className="mb-4 grid size-11 place-items-center rounded-2xl bg-bg-card text-success-text"><BookOpen size={23} aria-hidden="true" /></span>
+        <h1 id="scheduler-guide-title" ref={heading} tabIndex={-1} className="text-3xl font-extrabold tracking-tight sm:text-4xl">{userGuideLabel}</h1>
+        <p className="mt-2 text-sm leading-relaxed text-text-secondary">Get from your first plan to your first focus session with short, hands-on walkthroughs.</p>
+      </div>
+      <div className="manual-hero-art hidden sm:grid" aria-hidden="true"><CalendarDays size={48} /><CheckCircle2 size={25} /></div>
+      <div className="relative z-10 mt-5 grid gap-2 sm:grid-cols-3" aria-label="Quick start">
+        {quickStart.filter(({ id }) => id !== 'focus' || isViewAvailable('focus')).map(({ id, label, icon: Icon }) => <button key={id} type="button" className="manual-quick"
+          onClick={() => {
+            setQuery('');
+            setExpanded(id);
+            requestAnimationFrame(() => {
+              const target = document.getElementById('guide-' + id);
+              target?.scrollIntoView({ block: 'start' });
+              target?.focus({ preventScroll: true });
+            });
+          }}>
+          <Icon size={17} className="shrink-0 text-success-text" aria-hidden="true" />
+          {label}<ArrowUpRight size={14} className="ml-auto shrink-0" aria-hidden="true" />
+        </button>)}
+      </div>
     </header>
-    <nav aria-label="Guide contents" className="flex flex-wrap gap-x-4 gap-y-2 rounded-2xl border border-border-subtle bg-bg-card p-4 text-sm">
-      {sections.map(({ id, title }) => <a key={id} href={`#${id}`} className="underline decoration-border-subtle underline-offset-4 hover:decoration-current">{title}</a>)}
-    </nav>
-    {sections.map((section) => <section key={section.id} id={section.id} aria-labelledby={`${section.id}-title`}
-      className="grid scroll-mt-4 gap-5 rounded-3xl border border-border-subtle bg-bg-card p-4 sm:p-6 xl:grid-cols-[1fr_1fr]">
-      <div>
-        <h2 className="mb-3 text-xl font-bold" id={`${section.id}-title`}>{section.title}</h2>
-        <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-text-secondary">
-          {section.steps.map((step) => <li key={step}>{step}</li>)}
-        </ol>
+
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="relative w-full max-w-md">
+        <Search size={17} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary" />
+        <Input type="search" className="rounded-full pl-10" aria-label="Search the user guide" placeholder="Search the guide" value={query}
+          onChange={(event) => setQuery(event.target.value)} />
       </div>
-      <div className="grid min-w-0 gap-2 min-[480px]:grid-cols-2">
-        <Walkthrough section={section} dark={false} />
-        <Walkthrough section={section} dark />
-      </div>
-    </section>)}
+      <p className="hidden text-xs text-text-secondary lg:block">Open Universal Search with <kbd className="topbar-shortcut">{shortcut}</kbd></p>
+    </div>
+
+    {terms.length > 0 && <p role="status" className="text-xs text-text-secondary">{matching.length} matching {matching.length === 1 ? 'topic' : 'topics'}</p>}
+    {matching.length === 0 && <p className="rounded-2xl border border-dashed border-border-subtle p-5 text-sm">No matching guide topics. Try a feature name such as Stopwatch or Timetable.</p>}
+    <div className="grid gap-2.5">
+      {matching.map((section) => {
+        const { id, icon: Icon, view, steps } = section;
+        const open = expanded === id || (terms.length > 0 && expanded === undefined && matching[0] === section);
+        const progress = steps.filter((_, index) => checked[id + index]).length;
+        return <section key={id} className="mobile-glass-card overflow-hidden rounded-2xl border border-border-subtle bg-bg-card">
+          <h2>
+            <button type="button" id={'guide-' + id} aria-expanded={open} aria-controls={'guide-panel-' + id}
+              onClick={() => setExpanded(open ? '' : id)} className="manual-topic flex w-full items-center gap-3 p-3 text-left sm:p-4">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-success-bg text-success-text"><Icon size={18} aria-hidden="true" /></span>
+              <span className="min-w-0 flex-1 text-sm font-extrabold sm:text-base">{section.title}</span>
+              {progress > 0 && <span className="shrink-0 text-xs font-semibold tabular-nums text-text-secondary">{progress}/{steps.length}</span>}
+              <ChevronDown size={17} aria-hidden="true" className="manual-chevron shrink-0 text-text-secondary" />
+            </button>
+          </h2>
+          <div id={'guide-panel-' + id} hidden={!open}>
+            {open && <div className="grid gap-4 border-t border-border-subtle p-3 sm:p-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+              <div className="min-w-0 space-y-4">
+                <ul className="space-y-2">
+                  {steps.map((step, index) => <li key={step}>
+                    <label className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-bg-elevated px-3 py-2 text-sm leading-snug">
+                      <input type="checkbox" className="mt-1 size-4 shrink-0 accent-accent-primary" checked={Boolean(checked[id + index])}
+                        onChange={(event) => setChecked((previous) => ({ ...previous, [id + index]: event.target.checked }))} />
+                      {step}
+                    </label>
+                  </li>)}
+                </ul>
+                {view && isViewAvailable(view) &&
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" onClick={() => setActiveView(view)}>Try it <ArrowUpRight size={15} /></Button>
+                    {id === 'daily-attendance' && <Button size="sm" variant="outline" onClick={onOpenWeeklyPlanner}>Open Weekly Planner</Button>}
+                  </div>}
+              </div>
+              <ThemedWalkthrough key={theme} section={section} theme={theme} />
+            </div>}
+          </div>
+        </section>;
+      })}
+    </div>
   </article>;
 }

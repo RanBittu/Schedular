@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { useAccount } from '@/store/AccountContext';
-import { Button, Input, Modal } from '@/components/ui/Primitives';
+import { RequiredMark, Button, Input, Modal } from '@/components/ui/Primitives';
 
 export function DeleteAccountButton() {
   const account = useAccount();
@@ -20,7 +20,7 @@ export function DeleteAccountButton() {
   };
 
   return (
-    <section className="space-y-3 rounded-xl border border-danger-text/30 bg-danger-bg/40 p-4">
+    <section id="account-deletion" tabIndex={-1} className="space-y-3 rounded-xl border border-danger-text/30 bg-danger-bg/40 p-4">
       <h3 className="font-bold text-danger-text">Danger zone</h3>
       <p className="text-sm text-text-secondary">Permanently delete your account and all associated data.</p>
       <Button type="button" variant="danger" onClick={() => setOpen(true)}><Trash2 size={16} />Delete Account</Button>
@@ -39,12 +39,12 @@ export function DeleteAccountButton() {
         }}>
           <p className="text-sm text-text-secondary">
             This permanently erases your profiles, planners, schedule entries, attendance records, to-do items,
-            test scores, focus history, profile photos, and saved API keys. It also clears this browser’s local Scheduler data.
+            test scores, focus history, and profile photos. It also clears this browser’s local Scheduler data.
             This action cannot be undone.
           </p>
           <label className="block text-sm font-semibold">
-            Type DELETE to confirm
-            <Input className="mt-1" value={confirmation} onChange={(event) => setConfirmation(event.target.value)}
+            Type DELETE to confirm<RequiredMark />
+            <Input className="mt-1" required value={confirmation} onChange={(event) => setConfirmation(event.target.value)}
               autoComplete="off" spellCheck={false} disabled={pending} />
           </label>
           {error && <p role="alert" className="break-words text-sm text-danger-text">{error}</p>}

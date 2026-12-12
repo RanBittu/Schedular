@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -7,67 +7,64 @@ interface ThemeContextValue {
   isDark: boolean;
   toggleTheme: () => void;
   setTheme: (mode: ThemeMode) => void;
+  restoreWorkspaceTheme: (mode?: ThemeMode) => void;
 }
 
 const THEME_STORAGE_KEY = 'scheduler_theme';
-
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-function getInitialTheme(): ThemeMode {
+function isTheme(value: string | null): value is ThemeMode {
+  return value === 'light' || value === 'dark';
+}
+
+function storedTheme(): ThemeMode | undefined {
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === 'light' || saved === 'dark') {
-      return saved;
-    }
-    if (
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches
-    ) {
-      return 'dark';
-    }
+    return isTheme(saved) ? saved : undefined;
   } catch {
-    // Fallback to light
+    return undefined;
   }
-  return 'light';
+}
+
+function systemTheme(): ThemeMode {
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeMode>(getInitialTheme);
+  const [theme, setThemeState] = useState(() => storedTheme() ?? systemTheme());
+  const chosenHere = useRef(false);
 
-  useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.theme = theme;
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch {
-      // ignore
-    }
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  // Keep an already-open second Scheduler tab in sync with the persisted choice.
+  const setTheme = useCallback((mode: ThemeMode) => {
+    chosenHere.current = true;
+    // Write before navigation so the next page can apply the preference on first paint.
+    try { localStorage.setItem(THEME_STORAGE_KEY, mode); }
+    catch { /* The choice still applies to the current page. */ }
+    setThemeState(mode);
+  }, []);
+
+  const restoreWorkspaceTheme = useCallback((mode?: ThemeMode) => {
+    if (mode && !chosenHere.current && !storedTheme()) setTheme(mode);
+  }, [setTheme]);
+
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === THEME_STORAGE_KEY && (event.newValue === 'light' || event.newValue === 'dark')) {
-        setThemeState(event.newValue);
-      }
+      if (event.key !== THEME_STORAGE_KEY || event.storageArea !== localStorage) return;
+      chosenHere.current = isTheme(event.newValue);
+      setThemeState(isTheme(event.newValue) ? event.newValue : systemTheme());
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const setTheme = useCallback((mode: ThemeMode) => setThemeState(mode), []);
-  const toggleTheme = () => setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'));
-
   return (
-    <ThemeContext.Provider
-      value={{
-        theme,
-        isDark: theme === 'dark',
-        toggleTheme,
-        setTheme,
-      }}
-    >
+    <ThemeContext.Provider value={{
+      theme, isDark: theme === 'dark', setTheme, restoreWorkspaceTheme,
+      toggleTheme: () => setTheme(theme === 'dark' ? 'light' : 'dark'),
+    }}>
       {children}
     </ThemeContext.Provider>
   );

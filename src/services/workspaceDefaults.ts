@@ -1,16 +1,29 @@
-import { canImportPdf } from '@/services/workspaceModes';
-import type { AppSettings, SchedulerDatabase, StudentProfile } from '@/types/scheduler';
+import type { AppSettings, SchedulerDatabase, StudentProfile, SyllabusPresetPreferences } from '@/types/scheduler';
+import { applyProfileSyllabusPreset } from '@/services/syllabusPresetImport';
+import { toIsoDate } from '@/utils/dateUtils';
+
+export const maxProfilesPerAccount = 5;
+export const profileLimitMessage = `You can have up to ${maxProfilesPerAccount} profiles per account.`;
 
 export const defaultSettings: AppSettings = {
-  supabaseUrl: '',
-  supabaseAnonKey: '',
   pomodoroMinutes: 25,
   deepWorkMinutes: 50,
 };
 
+export function workspaceSettings(settings?: Partial<AppSettings> | null): AppSettings {
+  return {
+    pomodoroMinutes: settings?.pomodoroMinutes ?? defaultSettings.pomodoroMinutes,
+    ...(settings?.pomodoroSeconds === undefined ? {} : { pomodoroSeconds: settings.pomodoroSeconds }),
+    ...(settings?.focusRingtoneSeconds === undefined ? {} : { focusRingtoneSeconds: settings.focusRingtoneSeconds }),
+    deepWorkMinutes: settings?.deepWorkMinutes ?? defaultSettings.deepWorkMinutes,
+    ...(settings?.todoRollover === undefined ? {} : { todoRollover: settings.todoRollover }),
+  };
+}
+
 export function newWorkspace(
-  profile: Pick<StudentProfile, 'id' | 'email' | 'name' | 'grade' | 'plannerModes' | 'useCase' | 'avatar'>,
+  profile: Pick<StudentProfile, 'id' | 'email' | 'name' | 'grade' | 'targetExam' | 'plannerModes' | 'useCase' | 'avatar'> & SyllabusPresetPreferences,
   theme: SchedulerDatabase['theme'],
+  { seedSyllabus = true } = {},
 ): SchedulerDatabase {
   const student: StudentProfile = {
     ...profile,
@@ -18,10 +31,10 @@ export function newWorkspace(
     avatarBg: '#CCD5AE',
     targetAttendance: 85,
     targetScore: 85,
-    needsFirstPdfImport: canImportPdf(profile) && (profile.plannerModes?.includes('planner') ?? true),
   };
-  return {
+  const db: SchedulerDatabase = {
     students: [student], activeStudentId: student.id, studyDays: [], attendanceRecords: [],
     tests: [], todos: [], focusSessions: [], settings: defaultSettings, theme,
   };
+  return seedSyllabus ? applyProfileSyllabusPreset(db, student.id, toIsoDate(new Date()), 'add') : db;
 }

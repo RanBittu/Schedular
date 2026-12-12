@@ -1,22 +1,17 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
-import { Button, Card } from '@/components/ui/Primitives';
+import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { Card } from '@/components/ui/Primitives';
 import { CreateProfileForm } from '@/components/profile/CreateProfileForm';
-import { saveAvatarPhoto } from '@/services/avatars';
-import { canImportPdf } from '@/services/workspaceModes';
+import { isAvatarDataUrl, saveAvatarPhoto } from '@/services/avatars';
 import { loadLocalDatabase, saveLocalDatabase } from '@/services/storage';
-import { importLocalWorkspace } from '@/services/cloud';
+import { importLocalWorkspace, profilesToImport } from '@/services/cloud';
 import { newWorkspace } from '@/services/workspaceDefaults';
 import { useAccount } from '@/store/AccountContext';
 import { useCloudWorkspace } from '@/store/useCloudWorkspace';
-import { SchedulerProvider, useScheduler } from '@/store/SchedulerContext';
+import { SchedulerProvider } from '@/store/SchedulerContext';
 import { SignOutButton, WorkspaceSignOutContext } from './SignOutButton';
 import { WorkspaceLoading } from './WorkspaceLoading';
 import { useTheme } from '@/store/ThemeContext';
 import type { SchedulerDatabase } from '@/types/scheduler';
-
-const PdfImport = lazy(async () => ({
-  default: (await import('@/components/planner/PdfImportModal')).PdfImportModal,
-}));
 
 export function CloudWorkspace({ children }: { children: ReactNode }) {
   const account = useAccount();
@@ -25,8 +20,9 @@ export function CloudWorkspace({ children }: { children: ReactNode }) {
 }
 
 function LocalWorkspace({ children }: { children: ReactNode }) {
-  const { theme } = useTheme();
+  const { theme, restoreWorkspaceTheme } = useTheme();
   const [db, setLocal] = useState(loadLocalDatabase);
+  useEffect(() => restoreWorkspaceTheme(db?.theme), [db?.theme, restoreWorkspaceTheme]);
   const setDb = useCallback((update: (previous: SchedulerDatabase) => SchedulerDatabase) => {
     setLocal((previous) => previous ? update(previous) : previous);
   }, []);
@@ -52,7 +48,7 @@ function LocalWorkspace({ children }: { children: ReactNode }) {
 
 function WorkspaceSession({ children }: { children: ReactNode }) {
   const account = useAccount()!;
-  const { theme, setTheme } = useTheme();
+  const { theme, restoreWorkspaceTheme } = useTheme();
   const { db, setDb, loaded, status, connectionError, initialize, retry, syncBeforeSignOut } = useCloudWorkspace(account);
   const user = account.session.user;
   const migrationKey = `scheduler_local_import_v1:${user.id}`;
@@ -67,11 +63,10 @@ function WorkspaceSession({ children }: { children: ReactNode }) {
     try { return localStorage.getItem(migrationKey) !== 'done'; } catch { return true; }
   });
   const accountName = user.user_metadata.full_name ?? user.user_metadata.name;
-  useEffect(() => {
-    if (db?.theme) setTheme(db.theme);
-  }, [db?.theme, setTheme]);
+  useEffect(() => restoreWorkspaceTheme(db?.theme), [db?.theme, restoreWorkspaceTheme]);
 
   const finishMigration = () => {
+    if (!account.canCache(user.id)) return;
     try { localStorage.setItem(migrationKey, 'done'); } catch { /* storage unavailable */ }
     setCanImport(false);
   };
@@ -87,9 +82,9 @@ function WorkspaceSession({ children }: { children: ReactNode }) {
       localStorage.setItem(deviceKey, prefix);
     } catch { /* storage unavailable */ }
     try {
-      const imported = new Set(db.students.map(({ id }) => id));
-      const students = await Promise.all(local.students.map(async (student) => {
-        if (imported.has(`${prefix}:${student.id}`) || !student.avatar?.startsWith('data:')) return student;
+      const profiles = profilesToImport(db, local, prefix);
+      const students = await Promise.all(profiles.map(async (student) => {
+        if (!student.avatar || !isAvatarDataUrl(student.avatar)) return student;
         const blob = await (await fetch(student.avatar)).blob();
         return { ...student, avatar: await saveAvatarPhoto(blob, account) };
       }));
@@ -122,36 +117,15 @@ function WorkspaceEntry({ workspace, setup, children }: {
   setup: ReactNode;
   children: ReactNode;
 }) {
-  const db = workspace?.db;
-  const student = db?.students.find(({ id }) => id === db.activeStudentId) ?? db?.students[0];
-  const modes = student?.plannerModes;
-  const requiresFirstPdfImport = student?.needsFirstPdfImport && canImportPdf(student) && (!modes?.length || modes.includes('planner'));
-  if (workspace && !requiresFirstPdfImport) {
+  if (workspace) {
     return <SchedulerProvider workspace={workspace}>{children}</SchedulerProvider>;
   }
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-bg-main p-3 text-text-primary sm:p-5">
-      <Card className={`w-full min-w-0 space-y-4 p-4 sm:p-6 ${workspace ? 'max-w-4xl' : 'max-w-2xl'}`}>
-        {workspace ? (
-          <SchedulerProvider workspace={workspace}><FirstPdfImport /></SchedulerProvider>
-        ) : setup}
+    <main className="mobile-app grid min-h-dvh place-items-center bg-bg-main p-3 text-text-primary sm:p-5">
+      <Card className="w-full min-w-0 max-w-2xl space-y-4 p-4 sm:p-6">
+        {setup}
       </Card>
     </main>
-  );
-}
-
-function FirstPdfImport() {
-  const { skipFirstPdfImport } = useScheduler();
-  return (
-    <>
-      <Suspense fallback={<p role="status" className="text-sm text-text-secondary">Opening PDF import…</p>}>
-        <PdfImport inline />
-      </Suspense>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={skipFirstPdfImport}>Skip for now</Button>
-        <SignOutButton />
-      </div>
-    </>
   );
 }

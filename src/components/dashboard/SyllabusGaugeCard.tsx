@@ -1,8 +1,15 @@
+import { BookOpenCheck, BookOpenText } from 'lucide-react';
+import { chapterProgress } from '@/services/syllabus';
+import { Card, SubjectBadge } from '@/components/ui/Primitives';
+import { HeaderActionButton } from '@/components/ui/HeaderActionButton';
+import '@/components/syllabus/syllabus.css';
+import { useId } from 'react';
 import { useScheduler } from '@/store/SchedulerContext';
-import { Card } from '@/components/ui/Primitives';
 
 export function SyllabusGaugeCard() {
   const { studentStudyDays, useCase } = useScheduler();
+  const stripePatternId = useId();
+  if (useCase === 'study') return <SyllabusReadiness />;
 
   const completed = studentStudyDays.filter((d) => d.status === 'completed').length;
   const incomplete = studentStudyDays.filter((d) => d.status === 'incomplete').length;
@@ -21,7 +28,7 @@ export function SyllabusGaugeCard() {
     <Card className="p-5 flex flex-col justify-between h-full">
       <div>
         <h2 className="text-base font-bold text-[#2B2D26] dark:text-text-primary">
-          {useCase === 'study' ? 'Syllabus Progress' : useCase === 'work' ? 'Deliverable Progress' : 'Schedule Progress'}
+          {useCase === 'work' ? 'Deliverable Progress' : 'Schedule Progress'}
         </h2>
         <p className="text-xs text-[#6B705C] dark:text-text-secondary">
           Scheduled topics marked Completed (excluding holidays)
@@ -33,7 +40,7 @@ export function SyllabusGaugeCard() {
         <svg viewBox="0 0 220 125" className="w-full overflow-visible">
           <defs>
             <pattern
-              id="gaugePendingStripes"
+              id={stripePatternId}
               width="8"
               height="8"
               patternUnits="userSpaceOnUse"
@@ -55,7 +62,7 @@ export function SyllabusGaugeCard() {
           <path
             d="M 26 110 A 84 84 0 0 1 194 110"
             fill="none"
-            stroke="url(#gaugePendingStripes)"
+            stroke={`url(#${stripePatternId})`}
             strokeWidth="22"
             strokeLinecap="round"
           />
@@ -115,4 +122,41 @@ export function SyllabusGaugeCard() {
       </div>
     </Card>
   );
+}
+
+function SyllabusReadiness() {
+  const { syllabus, subjectStyle, setActiveView } = useScheduler();
+  const progress = chapterProgress(syllabus.chapters);
+  const subjects = [...new Set(syllabus.chapters.map(({ subject }) => subject))];
+  const lowest = subjects.map((subject) => ({
+    subject, ...chapterProgress(syllabus.chapters.filter((chapter) => chapter.subject === subject)),
+  })).filter(({ remaining }) => remaining > 0)
+    .sort((a, b) => a.completed / a.total - b.completed / b.total || b.remaining - a.remaining)[0];
+
+  return <Card id="syllabus-readiness" tabIndex={-1} className="syllabus-overview flex h-full flex-col gap-4 p-5">
+    <header className="flex items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-success-bg text-success-text">
+          <BookOpenCheck size={20} aria-hidden="true" />
+        </span>
+        <h2 className="text-base font-extrabold">Syllabus Readiness</h2>
+      </div>
+      <HeaderActionButton icon={BookOpenText} label="Open Syllabus Tracker" className="max-w-[47%]"
+        onClick={() => setActiveView('syllabus')} />
+    </header>
+    <div>
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <strong className="text-4xl font-extrabold tracking-tight">{progress.percent}%</strong>
+        <p className="text-sm text-text-secondary">{progress.completed} of {progress.total} chapters complete</p>
+      </div>
+      <progress aria-label="Syllabus completion" max={100} value={progress.percent} className="syllabus-progress mt-2" />
+    </div>
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      {lowest ? <>
+        <span className="font-semibold">Lowest progress</span>
+        <SubjectBadge subject={lowest.subject} badgeStyle={subjectStyle(lowest.subject)} />
+        <span className="text-text-secondary">{lowest.percent}% · {lowest.remaining} remaining</span>
+      </> : <p className="text-text-secondary">{progress.total ? 'All chapters are complete.' : 'Add chapters to start tracking your syllabus.'}</p>}
+    </div>
+  </Card>;
 }

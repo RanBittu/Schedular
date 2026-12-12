@@ -1,12 +1,33 @@
 import type { Account } from '@/services/cloud';
 
 export const avatarBucket = 'avatars';
+const allowedAvatarTypes = new Set(['image/webp', 'image/jpeg', 'image/png']);
+const maxAvatarBytes = 1024 * 1024;
+
+
+export async function isRasterAvatar(blob: Blob, maxBytes: number) {
+  if (!allowedAvatarTypes.has(blob.type) || !blob.size || blob.size > maxBytes) return false;
+  const bytes = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+  const matches = (signature: number[], offset = 0) => signature.every((byte, index) => bytes[offset + index] === byte);
+  switch (blob.type) {
+    case 'image/png': return matches([137, 80, 78, 71, 13, 10, 26, 10]);
+    case 'image/jpeg': return matches([255, 216, 255]);
+    case 'image/webp': return matches([82, 73, 70, 70]) && matches([87, 69, 66, 80], 8);
+    default: return false;
+  }
+}
+
+export function isAvatarDataUrl(value: string) {
+  return value.length <= Math.ceil(maxAvatarBytes / 3) * 4 + 32
+    && /^data:image\/(?:webp|jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
+}
 
 export function ownAvatarPath(avatar: string, userId: string) {
   const projectUrl = import.meta.env.VITE_SUPABASE_URL?.trim().replace(/\/$/, '');
   const legacyPrefix = `${projectUrl}/storage/v1/object/public/${avatarBucket}/`;
   const path = projectUrl && avatar.startsWith(legacyPrefix) ? avatar.slice(legacyPrefix.length) : avatar;
-  if (path.startsWith(`${userId}/`) && /^[\w.-]+\.(webp|jpe?g|png)$/i.test(path.slice(userId.length + 1))) return path;
+  const filename = path.slice(userId.length + 1);
+  if (path.startsWith(`${userId}/`) && !filename.includes('..') && /^[\w.-]+\.(webp|jpe?g|png)$/i.test(filename)) return path;
 }
 
 function avatarDataUrl(blob: Blob) {
@@ -19,6 +40,9 @@ function avatarDataUrl(blob: Blob) {
 }
 
 export async function saveAvatarPhoto(blob: Blob, account?: Account): Promise<string> {
+  if (!(await isRasterAvatar(blob, maxAvatarBytes))) {
+    throw new Error('Choose a PNG, JPG, or WebP photo up to 1 MB.');
+  }
   if (account) {
     const extension = blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
     const path = `${account.session.user.id}/avatar-${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${extension}`;

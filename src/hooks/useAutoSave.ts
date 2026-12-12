@@ -13,7 +13,7 @@ export function useAutoSave() {
 
   useEffect(() => {
     const flushAll = () => {
-      for (const field of pending.current.keys()) flush(field);
+      for (const field of [...pending.current.keys()]) flush(field);
     };
     const onVisibility = () => { if (document.visibilityState === 'hidden') flushAll(); };
     document.addEventListener('visibilitychange', onVisibility);

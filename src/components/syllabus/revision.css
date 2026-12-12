@@ -1,0 +1,315 @@
+.revision-page-header .revision-header-create { display: none; }
+.revision-mode {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .2rem;
+  max-width: 100%;
+  padding: .2rem;
+  border: 1px solid var(--checklist-border);
+  border-radius: .9rem;
+  background: var(--checklist-surface);
+}
+
+.revision-mode button,
+.revision-round {
+  min-height: 2.75rem;
+  border-radius: .7rem;
+  padding: .35rem .7rem;
+  color: var(--text-primary);
+  font-size: .8rem;
+  font-weight: 700;
+  transition-property: translate, box-shadow, border-color;
+}
+
+.revision-mode button[aria-pressed="true"],
+.revision-round[aria-pressed="true"] {
+  background: var(--tracker-active);
+  color: var(--tracker-active-text);
+}
+
+.revision-mode button:hover:not([aria-pressed="true"]) { background: var(--checklist-hover); }
+
+.revision-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: .75rem 1rem;
+}
+
+.revision-plan-select { width: min(100%, 26rem); }
+
+.revision-overview {
+  display: grid;
+  gap: .85rem;
+  padding: clamp(.85rem, 2.5vw, 1.4rem);
+  border: 1px solid var(--checklist-border);
+  border-radius: 1.15rem;
+  background: linear-gradient(135deg, var(--tracker-overview), var(--checklist-surface) 80%);
+  color: var(--text-primary);
+}
+
+.revision-overview-head {
+  display: flex;
+  align-items: start;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .85rem 1.5rem;
+}
+
+.revision-scope {
+  padding: .25rem .6rem;
+  border: 1px solid var(--checklist-border);
+  border-radius: 999px;
+  background: var(--holiday-bg);
+  color: var(--holiday-text);
+  font-size: .75rem;
+  font-weight: 700;
+}
+
+.revision-overview-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .75rem;
+}
+
+.revision-overview-metrics > div {
+  min-width: 0;
+  padding-inline-start: .65rem;
+  border-inline-start: 2px solid var(--checklist-accent);
+  overflow-wrap: anywhere;
+}
+
+.revision-overview-note, .revision-overview-metrics dt { color: var(--tracker-secondary); }
+.revision-overview-metrics dt, .revision-metrics dt { font-size: .75rem; }
+.revision-metrics dt { color: var(--text-secondary); }
+.revision-overview-metrics dd, .revision-metrics dd { font-weight: 800; font-variant-numeric: tabular-nums; }
+.revision-overview-metrics dd { font-size: clamp(1.12rem, 2.5vw, 1.45rem); }
+
+.revision-subject-meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.25rem), 1fr));
+  gap: .5rem;
+}
+
+.revision-subject-meter {
+  min-width: 0;
+  padding: .6rem;
+  border: 1px solid var(--checklist-border);
+  border-radius: .7rem;
+  background: var(--checklist-surface);
+  overflow-wrap: anywhere;
+}
+
+.revision-progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: .4rem;
+  margin-top: .32rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: 1rem;
+  background: var(--tracker-track);
+}
+
+.revision-progress::-webkit-progress-bar { background: transparent; }
+.revision-progress::-webkit-progress-value { background: var(--checklist-accent); border-radius: 1rem; }
+.revision-progress::-moz-progress-bar { background: var(--checklist-accent); border-radius: 1rem; }
+
+.revision-panel, .revision-subject, .revision-empty {
+  min-width: 0;
+  border: 1px solid var(--checklist-border);
+  border-radius: 1rem;
+  background: var(--checklist-surface);
+}
+
+.revision-panel { padding: .8rem; }
+
+.revision-checklist-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem 1rem;
+}
+
+.revision-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.revision-editor label, .revision-editor legend, .revision-plan-select, .revision-filters label {
+  display: block;
+  min-width: 0;
+  font-size: .8rem;
+  font-weight: 700;
+}
+
+.revision-editor legend { padding-inline: .35rem; }
+.revision-editor label :is(select, input:not([type="checkbox"], [type="radio"])),
+.revision-filters select, .revision-plan-select select { display: block; margin-top: .25rem; }
+
+.revision-editor .revision-selection {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  min-height: 2.75rem;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.revision-selection input {
+  flex: none;
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--checklist-accent);
+}
+
+.revision-choice {
+  padding-inline: .65rem;
+  border: 1px solid var(--checklist-border);
+  border-radius: .65rem;
+}
+
+.revision-choice:has(input:checked),
+.revision-editor .tracker-source-button[aria-pressed="true"] {
+  border-color: var(--checklist-accent);
+  background: var(--checklist-selected);
+}
+
+.revision-source-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: .5rem;
+}
+
+.revision-editor .tracker-source-button {
+  justify-content: flex-start;
+  border-radius: .65rem;
+  text-align: start;
+}
+
+.tracker-source-button svg { flex: none; }
+
+.revision-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: .55rem 1rem;
+}
+
+.revision-tree-row { border-top: 1px solid var(--checklist-border); }
+
+.revision-filters {
+  display: grid;
+  flex: 1 1 33rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+  gap: .65rem;
+  max-width: 42rem;
+}
+
+.revision-round-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  color: var(--text-secondary);
+  font-size: .75rem;
+}
+
+.revision-summary-trigger { cursor: pointer; padding-block: .5rem; overflow-wrap: anywhere; }
+
+.revision-subject-heading {
+  padding: .8rem 1rem;
+  border-radius: 1rem;
+  background: var(--checklist-hover);
+  font-weight: 800;
+}
+
+.revision-subject[open] > .revision-subject-heading { border-radius: 1rem 1rem 0 0; }
+.revision-subject-heading span { margin-inline-start: .45rem; color: var(--text-secondary); font-size: .75rem; font-weight: 600; }
+.revision-chapter { padding: .65rem .85rem; }
+.revision-check-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem 1rem; }
+.revision-check-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.revision-row-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; max-width: 100%; }
+
+.revision-round {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  min-width: 2.75rem;
+  padding-inline: .45rem;
+  border: 1px solid var(--checklist-border);
+  background: var(--checklist-surface);
+}
+
+.revision-round[aria-pressed="mixed"] { background: var(--holiday-bg); border-color: var(--holiday-text); color: var(--holiday-text); }
+.revision-round:hover:not(:disabled) { border-color: var(--checklist-accent); }
+.revision-round:disabled { cursor: default; }
+.revision-confidence { width: auto; max-width: 100%; font-size: .8rem; }
+.revision-subtopics { display: grid; gap: .55rem; padding-inline-start: .75rem; border-inline-start: 2px solid var(--checklist-border); }
+
+@media (width < 1024px) {
+  .syllabus-header.revision-page-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .75rem .5rem;
+  }
+
+  .revision-page-header .revision-mode { grid-column: 1 / -1; }
+  .revision-page-header .revision-header-create { display: inline-flex; }
+
+  .revision-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .5rem;
+  }
+
+  .revision-plan-select { width: 100%; }
+  .revision-toolbar-empty { display: none; }
+
+  .revision-new-plan {
+    grid-column: 2;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border-radius: .75rem;
+  }
+
+  .revision-new-plan-label { display: none; }
+}
+
+@media (width < 768px) {
+  .revision-overview-metrics { width: 100%; }
+  .revision-mode button { padding-inline: .3rem; }
+  .revision-check-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 480px) {
+  .revision-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-width: 0;
+  }
+
+  .revision-filters > :nth-child(3) { grid-column: 1 / -1; }
+
+  .revision-actions {
+    display: grid;
+    grid-template-columns: repeat(4, 2.75rem);
+  }
+
+  .revision-actions .tracker-action:nth-child(4n) .tracker-action-label {
+    inset-inline: auto 0;
+  }
+
+  .revision-subject-meters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (width > 480px) {
+  .revision-actions .tracker-action:nth-last-child(-n + 3) .tracker-action-label {
+    inset-inline: auto 0;
+  }
+}

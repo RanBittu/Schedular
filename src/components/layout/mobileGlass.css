@@ -1,0 +1,127 @@
+@media (width < 1024px) {
+  .mobile-app {
+    --glass-dialog-base: var(--bg-main);
+    --glass-opacity: 90%;
+    --glass-menu-fill: color-mix(in srgb, var(--bg-card) var(--glass-opacity), transparent);
+    --glass-dialog-fill: color-mix(in srgb, var(--glass-dialog-base) var(--glass-opacity), transparent);
+    --glass-rim: rgb(255 255 255 / 65%);
+    --glass-sheen: rgb(255 255 255 / 12%);
+    --glass-shade: rgb(0 0 0 / 9%);
+    --glass-panel-shade: rgb(0 0 0 / 22%);
+    --glass-reflection: linear-gradient(145deg, var(--glass-sheen), transparent 70%);
+    --glass-highlight: inset 0 1px 0 var(--glass-rim);
+    --glass-card-shadow: var(--glass-highlight), 0 6px 20px var(--glass-shade);
+    --glass-panel-shadow: var(--glass-highlight), 0 16px 44px var(--glass-panel-shade);
+  }
+
+  :root[data-theme="dark"] .mobile-app {
+    --glass-dialog-base: var(--bg-card);
+    --glass-rim: rgb(255 255 255 / 14%);
+    --glass-sheen: rgb(255 255 255 / 8%);
+    --glass-shade: rgb(0 0 0 / 22%);
+    --glass-panel-shade: rgb(0 0 0 / 42%);
+  }
+
+  .mobile-app :is(.mobile-glass-card, .attendance-header) {
+    box-shadow: var(--glass-card-shadow);
+  }
+
+  .mobile-app :is(.scheduler-topbar, .mobile-glass-control, .topbar-tool-group, .quick-actions-toggle) {
+    box-shadow: var(--glass-highlight);
+  }
+
+  .mobile-app .mobile-glass-nav {
+    --nav-gutter: max(.625rem, env(safe-area-inset-left), env(safe-area-inset-right));
+    --nav-padding: .25rem;
+    --tab-gap: .25rem;
+    align-self: center;
+    width: min(37rem, calc(100% - var(--nav-gutter) - var(--nav-gutter)));
+    margin-block: .25rem max(.5rem, env(safe-area-inset-bottom));
+    gap: var(--tab-gap);
+    padding: var(--nav-padding);
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    background: var(--glass-reflection), var(--glass-menu-fill);
+    box-shadow: var(--glass-card-shadow);
+  }
+
+  .mobile-app .mobile-glass-nav::before {
+    content: "";
+    position: absolute;
+    inset-block: var(--nav-padding);
+    inset-inline-start: var(--nav-padding);
+    width: calc((100% - 2 * var(--nav-padding) - (var(--tab-count) - 1) * var(--tab-gap)) / var(--tab-count));
+    border-radius: inherit;
+    background: var(--success-bg);
+    box-shadow: var(--glass-highlight);
+    transform: translateX(calc(var(--active-tab) * (100% + var(--tab-gap))));
+    transition: transform 240ms cubic-bezier(.2, .75, .25, 1);
+    pointer-events: none;
+  }
+
+  .mobile-app :is(.topbar-popover, .mobile-dialog-panel, .quick-actions-content) {
+    border-color: var(--border-subtle);
+    box-shadow: var(--glass-panel-shadow);
+  }
+
+  .mobile-app :is(.topbar-popover, .quick-actions-content) {
+    background: var(--glass-reflection), var(--glass-menu-fill);
+    backdrop-filter: blur(14px);
+  }
+
+  .mobile-app .topbar-popover {
+    border-radius: 1.25rem;
+  }
+
+  .mobile-app .mobile-glass-dialog::backdrop {
+    background-color: color-mix(in srgb, var(--text-primary) 30%, transparent);
+    backdrop-filter: blur(10px);
+  }
+
+  :root[data-theme="dark"] .mobile-app .mobile-glass-dialog::backdrop {
+    background-color: color-mix(in srgb, var(--bg-main) 55%, transparent);
+  }
+
+  .mobile-app .mobile-dialog-overlay {
+    padding-inline: max(.75rem, env(safe-area-inset-left), env(safe-area-inset-right));
+  }
+
+  .mobile-app .mobile-dialog-panel {
+    border-radius: 26px;
+    max-height: min(90dvh, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 1rem));
+    background: var(--glass-reflection), var(--glass-dialog-fill);
+  }
+
+  .mobile-app .mobile-dialog-header {
+    align-items: center;
+    padding-block: .625rem;
+  }
+
+  .mobile-app .mobile-dialog-close {
+    border: 1px solid var(--border-subtle);
+    box-shadow: var(--glass-highlight);
+  }
+
+  .mobile-app .mobile-dialog-title {
+    font-size: 1.25rem;
+    letter-spacing: -.025em;
+  }
+}
+
+@media (width < 1024px) and (prefers-reduced-motion: reduce) {
+  .mobile-app .mobile-glass-nav::before,
+  .mobile-app .mobile-glass-tab {
+    transition: none;
+  }
+}
+
+@media (width < 1024px) and (prefers-reduced-transparency: reduce) {
+  .mobile-app {
+    --glass-opacity: 100%;
+  }
+
+  .mobile-app :is(.topbar-popover, .quick-actions-content),
+  .mobile-app .mobile-glass-dialog::backdrop {
+    backdrop-filter: none;
+  }
+}

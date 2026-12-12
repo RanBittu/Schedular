@@ -37,6 +37,7 @@ export function Button({
     <button
       className={cn(
         'inline-flex min-h-11 min-w-11 items-center justify-center font-medium transition-all duration-150 disabled:opacity-50 disabled:pointer-events-none',
+        variant === 'outline' && 'mobile-glass-control',
         variants[variant],
         sizes[size],
         className
@@ -56,7 +57,7 @@ export function Card({
   return (
     <div
       className={cn(
-        'bg-bg-card rounded-[20px] border border-[#EDE6D0] shadow-card transition-shadow dark:bg-bg-card dark:border-border-subtle',
+        'mobile-glass-card bg-bg-card rounded-[20px] border border-[#EDE6D0] shadow-card transition-shadow dark:bg-bg-card dark:border-border-subtle',
         className
       )}
       {...props}
@@ -90,6 +91,35 @@ export function Badge({ className, tone = 'olive', children, ...props }: BadgePr
       {children}
     </span>
   );
+}
+
+interface SubjectBadgeProps {
+  subject: string;
+  badgeStyle: { bg: string; text: string; dot: string };
+  className?: string;
+}
+
+export function SubjectBadge({ subject, badgeStyle, className }: SubjectBadgeProps) {
+  return (
+    <span
+      className={cn(
+        'inline-flex min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold',
+        badgeStyle.bg,
+        badgeStyle.text,
+        className
+      )}
+    >
+      <span
+        className="h-1.5 w-1.5 shrink-0 rounded-full"
+        style={{ backgroundColor: badgeStyle.dot }}
+      />
+      <span className="min-w-0 break-words">{subject || 'Uncategorized'}</span>
+    </span>
+  );
+}
+
+export function RequiredMark() {
+  return <span aria-hidden="true" className="ml-1 font-bold text-red-700 dark:text-red-400">*</span>;
 }
 
 export function Input({
@@ -132,6 +162,7 @@ interface ModalProps {
   subtitle?: string;
   maxWidthClass?: string;
   closeDisabled?: boolean;
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -142,32 +173,33 @@ export function Modal({
   subtitle,
   maxWidthClass = 'max-w-lg',
   closeDisabled = false,
+  footer,
   children,
 }: ModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!open || !dialog) return;
-    dialog.showModal();
-    return () => dialog.close();
+    if (!dialog.open) dialog.showModal();
+    return () => { if (dialog.open) dialog.close(); };
   }, [open]);
 
   if (!open) return null;
 
   return (
     <dialog ref={dialogRef} aria-label={title}
-      className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none bg-transparent p-0 text-text-primary backdrop:bg-[#2B2D26]/45 backdrop:backdrop-blur-sm dark:backdrop:bg-bg-main/80"
+      className="mobile-glass-dialog fixed inset-0 m-0 h-full max-h-none w-full max-w-none bg-transparent p-0 text-text-primary backdrop:bg-[#2B2D26]/45 backdrop:backdrop-blur-sm dark:backdrop:bg-bg-main/80"
       onCancel={(event) => { event.preventDefault(); if (!closeDisabled) onClose(); }}
     >
-      <div className="flex h-full items-center justify-center p-2 sm:p-4"
+      <div className="mobile-dialog-overlay flex h-full items-center justify-center p-2 sm:p-4"
         onClick={(event) => { if (!closeDisabled && event.target === event.currentTarget) onClose(); }}>
         <div className={cn(
-          'flex max-h-[90dvh] w-full min-w-0 flex-col overflow-hidden rounded-[22px] border border-[#E5DEC9] bg-[#FEFAE0] shadow-2xl dark:border-border-subtle dark:bg-bg-card',
+          'mobile-dialog-panel flex max-h-[90dvh] w-full min-w-0 flex-col overflow-hidden rounded-[22px] border border-[#E5DEC9] bg-[#FEFAE0] shadow-2xl dark:border-border-subtle dark:bg-bg-card',
           maxWidthClass
         )}>
-          <div className="flex shrink-0 items-start justify-between gap-2 border-b border-[#E9E2CC] bg-[#FAEDCD]/65 dark:border-border-subtle dark:bg-bg-elevated px-4 py-3 sm:px-6 sm:py-4">
-            <div>
-              <h3 className="text-lg font-bold text-[#2B2D26] dark:text-text-primary">{title}</h3>
+          <div className="mobile-dialog-header flex shrink-0 items-start justify-between gap-2 border-b border-[#E9E2CC] bg-[#FAEDCD]/65 px-4 py-3 dark:border-border-subtle dark:bg-bg-elevated sm:px-6 sm:py-4">
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              <h3 className="mobile-dialog-title text-lg font-bold text-[#2B2D26] dark:text-text-primary">{title}</h3>
               {subtitle && (
                 <p className="text-xs text-[#6B705C] dark:text-text-secondary mt-0.5">{subtitle}</p>
               )}
@@ -176,13 +208,16 @@ export function Modal({
               type="button"
               onClick={onClose}
               disabled={closeDisabled}
-              className="grid size-11 shrink-0 place-items-center rounded-full disabled:opacity-50 text-[#6B705C] hover:bg-[#E9EDC9] hover:text-[#2B2D26] dark:text-text-secondary dark:hover:bg-border-subtle dark:hover:text-text-primary transition-colors"
+              className="mobile-dialog-close grid size-11 shrink-0 place-items-center rounded-full text-[#6B705C] transition-colors hover:bg-[#E9EDC9] hover:text-[#2B2D26] disabled:opacity-50 dark:text-text-secondary dark:hover:bg-border-subtle dark:hover:text-text-primary"
               aria-label="Close modal"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
           <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain p-3 sm:p-6">{children}</div>
+          {footer && <div className="shrink-0 border-t border-border-subtle bg-bg-elevated px-3 py-2 sm:px-6">
+            {footer}
+          </div>}
         </div>
       </div>
     </dialog>

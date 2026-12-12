@@ -1,6 +1,9 @@
 import Papa from 'papaparse';
+import type { SheetData } from 'write-excel-file/universal';
+import { spreadsheetText } from './exportCells';
 import { AttendanceRecord, StudentProfile, StudyDayItem, TestRecord } from '@/types/scheduler';
-import { calculateTestGrade } from './gradeUtils';
+import { calculateAveragePercentage, calculateTestGrade } from './gradeUtils';
+import { downloadBlob } from './download';
 
 function buildAttendanceSummary(
   student: StudentProfile,
@@ -20,15 +23,7 @@ function buildAttendanceSummary(
 
   const gradedTests = tests.filter((t) => t.status === 'graded' && t.marksObtained !== null && t.maxMarks);
   const notConductedTests = tests.filter((t) => t.status === 'not_conducted').length;
-  const avgScore =
-    gradedTests.length > 0
-      ? Math.round(
-          gradedTests.reduce(
-            (acc, t) => acc + ((t.marksObtained ?? 0) / (t.maxMarks ?? 1)) * 100,
-            0
-          ) / gradedTests.length
-        )
-      : 0;
+  const avgScore = calculateAveragePercentage(tests);
 
   return [
     { Metric: 'Student Name', Value: student.name },
@@ -69,7 +64,6 @@ function buildTestRows(tests: TestRecord[]) {
         'Max Marks': t.maxMarks ?? '-',
         'Percentage (%)': grade ? `${grade.percentage}%` : '-',
         Grade: grade ? grade.letter : '-',
-        Source: t.source === 'pdf' ? 'PDF Import' : 'Manual',
         Notes: t.notes ?? '',
       };
     });
@@ -94,6 +88,16 @@ function buildPlannerRows(studyDays: StudyDayItem[]) {
     }));
 }
 
+function safeReportRows(rows: Record<string, string | number>[]) {
+  return rows.map((row) => Object.fromEntries(Object.entries(row).map(([key, value]) =>
+    [key, typeof value === 'string' ? spreadsheetText(value) : value])));
+}
+
+function reportFilename(name: string) {
+  const safeName = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'student';
+  return 'scheduler-report-' + safeName;
+}
+
 export function exportReportCsv(
   student: StudentProfile,
   studyDays: StudyDayItem[],
@@ -103,20 +107,12 @@ export function exportReportCsv(
   const summary = buildAttendanceSummary(student, studyDays, attendanceRecords, tests);
   const testRows = buildTestRows(tests);
 
-  const summaryCsv = Papa.unparse(summary, { escapeFormulae: true });
-  const testsCsv = Papa.unparse(testRows, { escapeFormulae: true });
+  const summaryCsv = Papa.unparse(safeReportRows(summary));
+  const testsCsv = Papa.unparse(safeReportRows(testRows));
   const combined = `ATTENDANCE & OVERVIEW SUMMARY\n${summaryCsv}\n\nTEST SCORE TRACKER\n${testsCsv}`;
 
-  const blob = new Blob([combined], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  const safeName = student.name.toLowerCase().replace(/\s+/g, '-');
-  link.href = url;
-  link.setAttribute('download', `scheduler-report-${safeName}.csv`);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  const blob = new Blob(['\uFEFF', combined], { type: 'text/csv;charset=utf-8;' });
+  downloadBlob(blob, reportFilename(student.name) + '.csv');
 }
 
 export async function exportReportExcel(
@@ -125,19 +121,19 @@ export async function exportReportExcel(
   attendanceRecords: AttendanceRecord[],
   tests: TestRecord[]
 ) {
-  const { utils, writeFileXLSX } = await import('xlsx');
-  const workbook = utils.book_new();
-
-  const summarySheet = utils.json_to_sheet(
-    buildAttendanceSummary(student, studyDays, attendanceRecords, tests)
-  );
-  const testSheet = utils.json_to_sheet(buildTestRows(tests));
-  const plannerSheet = utils.json_to_sheet(buildPlannerRows(studyDays));
-
-  utils.book_append_sheet(workbook, summarySheet, 'Summary');
-  utils.book_append_sheet(workbook, testSheet, 'Test Scores');
-  utils.book_append_sheet(workbook, plannerSheet, 'Daily Planner');
-
-  const safeName = student.name.toLowerCase().replace(/\s+/g, '-');
-  writeFileXLSX(workbook, `scheduler-report-${safeName}.xlsx`);
+  const { default: writeExcelFile } = await import('write-excel-file/universal');
+  const sheet = (name: string, rows: Record<string, string | number>[]) => ({
+    sheet: name,
+    data: rows.length ? [
+      Object.keys(rows[0]).map((value) => ({ value, fontWeight: 'bold', backgroundColor: '#CCD5AE' })),
+      ...safeReportRows(rows).map((row) => Object.values(row)),
+    ] as SheetData : [],
+    stickyRowsCount: 1,
+  });
+  const workbook = await writeExcelFile([
+    sheet('Summary', buildAttendanceSummary(student, studyDays, attendanceRecords, tests)),
+    sheet('Test Scores', buildTestRows(tests)),
+    sheet('Daily Planner', buildPlannerRows(studyDays)),
+  ]).toBlob();
+  downloadBlob(workbook, reportFilename(student.name) + '.xlsx');
 }

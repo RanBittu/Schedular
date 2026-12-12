@@ -1,108 +1,251 @@
+import { openSearchSection, useSearchRequest } from '@/components/layout/searchNavigation';
 import { useAutoSave } from '@/hooks/useAutoSave';
-import { useTheme } from '@/store/ThemeContext';
-import { useEffect, useState } from 'react';
-import { Cloud } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronRight, Cloud, Moon, PanelsTopLeft, Search, SlidersHorizontal, Tags, UserRound } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
+import { useTheme } from '@/store/ThemeContext';
 import { SignOutButton } from '@/components/auth/SignOutButton';
 import { useAccount } from '@/store/AccountContext';
-import { Button, Card, Input } from '@/components/ui/Primitives';
+import { Button, Input, Select } from '@/components/ui/Primitives';
+import { ProfileAvatar } from '@/components/profile/AvatarPicker';
 import { StudentProfileModal } from '@/components/profile/StudentProfileModal';
 import { DeleteAccountButton } from './DeleteAccountButton';
-import { GeminiKeyEditor } from './GeminiKeyEditor';
-import { PlannerModePicker } from '@/components/planner/PlannerModePicker';
 import { SubjectManager } from './SubjectManager';
 import { WorkspacePreferences } from './WorkspacePreferences';
+import { WorkspaceFeatures } from './WorkspaceFeatures';
+import { MobileShortcutSettings } from './MobileShortcutSettings';
 import { DurationFields } from '@/components/focus/DurationFields';
 import { focusDuration, focusRingtoneDuration, maxFocusRingtoneSeconds } from '@/services/focusTime';
+import { Class10Courses } from '@/components/syllabus/Class10Courses';
+import { PresetSubjectChoices } from '@/components/syllabus/PresetSubjectChoices';
+import { presetForProfile, syllabusPresetPacks } from '@/services/syllabusPresets';
+import './settings.css';
 
-export function SettingsView({ onOpenPdfImport }: { onOpenPdfImport: () => void }) {
-  const {
-    activeStudent, db, updateStudentProfile, plannerModes, setPlannerModes, useCase, pdfEnabled,
-    updateSettings, setThemePreference, resetAllData, cloudStatus, retryCloudSync, importLocalData,
-  } = useScheduler();
-  const account = useAccount();
+type SettingsCategory = 'profile' | 'features' | 'categories' | 'preferences' | 'account';
+
+function categoryForTarget(id: string): SettingsCategory {
+  if (id.startsWith('account-')) return 'account';
+  if (id === 'workspace-features') return 'features';
+  if (id === 'workspace-categories' || id.startsWith('category-')) return 'categories';
+  if (id === 'planner-preferences') return 'preferences';
+  return 'profile';
+}
+
+export function SettingsView({ onBack }: { onBack: () => void }) {
+  const { activeStudent, useCase, workspaceLabels } = useScheduler();
+  const [selected, setSelected] = useState<SettingsCategory>('profile');
+  const [query, setQuery] = useState('');
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [mobile, setMobile] = useState(() => window.matchMedia('(width < 1024px)').matches);
+  const destination = useRef<string>();
+  const panel = useRef<HTMLElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { title.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    const viewport = window.matchMedia('(width < 1024px)');
+    const update = () => setMobile(viewport.matches);
+    viewport.addEventListener('change', update);
+    update();
+    return () => viewport.removeEventListener('change', update);
+  }, []);
+
+  const sections = [
+    { id: 'profile', label: 'Profile & workspace', icon: UserRound, description: 'Manage your profile, avatar, and workspace type.',
+      terms: 'name edit class exam grade avatar planner archives' },
+    { id: 'features', label: 'Workspace features', icon: PanelsTopLeft, description: 'Choose which tools appear in this workspace.',
+      terms: `enable disable hide show modules ${workspaceLabels.planner} ${workspaceLabels.todos} ${workspaceLabels.attendance} ${workspaceLabels.timer} ${workspaceLabels.tracker} timetable studio stopwatch ${useCase === 'study' ? 'syllabus tracker' : ''}` },
+    { id: 'categories', label: workspaceLabels.categories, icon: Tags, description: `Manage the ${workspaceLabels.categories.toLowerCase()} you use across your workspace.`,
+      terms: 'categories subjects projects rename color' },
+    { id: 'preferences', label: 'Preferences', icon: SlidersHorizontal, description: 'Set your appearance, focus defaults, and daily habits.',
+      terms: `appearance theme dark light timer duration ringtone task rollover target test score ${mobile ? 'mobile bottom bar navigation shortcuts' : ''} ${useCase === 'study' ? 'cbse class 10 hindi english course cuet competitive exam preset stream subjects' : ''}` },
+    { id: 'account', label: 'Account & sync', icon: Cloud, description: 'Review sign-in details and how your data is saved.',
+      terms: 'email cloud sync local import reset delete account sign out' },
+  ] as const;
+  const section = sections.find(({ id }) => id === selected) ?? sections[0];
+  const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const visibleSections = sections.filter(({ label, terms }) =>
+    words.every((word) => `${label} ${terms}`.toLowerCase().includes(word)));
+
+  useSearchRequest('settings', (request) => {
+    if (request.kind !== 'section') return;
+    const category = categoryForTarget(request.id);
+    setQuery('');
+    if (category === selected) openSearchSection(request.id);
+    else {
+      destination.current = request.id;
+      setSelected(category);
+    }
+  });
+
+  useEffect(() => {
+    if (destination.current) {
+      openSearchSection(destination.current);
+      destination.current = undefined;
+    }
+  }, [selected]);
+
+  return (
+    <div className="settings-layout">
+      <aside className="settings-rail">
+        <button type="button" className="settings-back" onClick={onBack}><ArrowLeft size={17} aria-hidden="true" /> Back to workspace</button>
+        <h1 ref={title} tabIndex={-1}>Settings</h1>
+        <label className="settings-search">
+          <Search size={17} aria-hidden="true" />
+          <input type="search" aria-label="Search settings" placeholder="Search settings" value={query}
+            onChange={(event) => setQuery(event.target.value)} />
+        </label>
+        <nav aria-label="Settings categories">
+          {visibleSections.map(({ id, label, icon: Icon }) => (
+            <button type="button" key={id} aria-current={selected === id ? 'true' : undefined}
+              onClick={() => {
+                setQuery('');
+                setSelected(id);
+                panel.current?.scrollTo(0, 0);
+              }}>
+              <Icon size={18} aria-hidden="true" /><span>{label}</span><ChevronRight size={14} aria-hidden="true" />
+            </button>
+          ))}
+          {visibleSections.length === 0 && <p role="status" className="settings-detail p-2">No matching settings.</p>}
+        </nav>
+      </aside>
+      <section ref={panel} className="settings-panel" aria-labelledby="settings-category-heading">
+        <div className="settings-content">
+          <header className="settings-heading">
+            <h2 id="settings-category-heading">{section.label}</h2>
+            <p className="settings-detail">{section.description}</p>
+          </header>
+          {selected === 'profile' && <>
+            <div className="settings-row mb-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <ProfileAvatar avatar={activeStudent.avatar} initials={activeStudent.initials}
+                  background={activeStudent.avatarBg} className="size-11 shrink-0" />
+                <span className="min-w-0 break-words"><strong>{activeStudent.name}</strong>
+                  <span className="settings-detail">{workspaceLabels.label}</span>
+                </span>
+              </div>
+              <Button variant="outline" onClick={() => setProfileOpen(true)}>Edit profile &amp; planners</Button>
+            </div>
+            <WorkspacePreferences />
+          </>}
+          {selected === 'features' && <WorkspaceFeatures />}
+          {selected === 'categories' && <SubjectManager key={useCase} />}
+          {selected === 'preferences' && <Preferences mobile={mobile} />}
+          {selected === 'account' && <AccountSettings />}
+        </div>
+      </section>
+      {profileOpen && <StudentProfileModal open onClose={() => setProfileOpen(false)} />}
+    </div>
+  );
+}
+
+function Preferences({ mobile }: { mobile: boolean }) {
+  const { activeStudent, db, updateStudentProfile, useCase, updateSettings, setThemePreference } = useScheduler();
+  const { isDark, setTheme } = useTheme();
+  const showCourses = useCase === 'study' && (presetForProfile(activeStudent.grade)?.id === 'Class 10'
+    || activeStudent.class10HindiCourse || activeStudent.class10EnglishCourse);
   const savedDuration = focusDuration(db.settings);
   const savedRingtoneDuration = focusRingtoneDuration(db.settings);
   const [duration, setDuration] = useState(savedDuration);
   const [ringtoneDuration, setRingtoneDuration] = useState(String(savedRingtoneDuration));
   const [target, setTarget] = useState(String(activeStudent.targetScore ?? 85));
-  const [profileOpen, setProfileOpen] = useState(false);
-  const { isDark, toggleTheme } = useTheme();
   const { queue, flush } = useAutoSave();
+
   useEffect(() => { setDuration(savedDuration); }, [savedDuration]);
   useEffect(() => { setRingtoneDuration(String(savedRingtoneDuration)); }, [savedRingtoneDuration]);
-  useEffect(() => { setTarget(String(activeStudent.targetScore ?? 85)); }, [activeStudent.id, activeStudent.targetScore]);
+  useEffect(() => { setTarget(String(activeStudent.targetScore ?? 85)); }, [activeStudent.targetScore]);
 
-  return (
-    <div className="max-w-4xl space-y-5">
-      <header><h1 className="text-3xl font-extrabold">Settings & Integrations</h1>
-        <p className="mt-1 text-sm text-text-secondary">Valid changes save automatically.</p></header>
-      <WorkspacePreferences key={activeStudent.id} />
-      <SubjectManager key={`${activeStudent.id}:${useCase}`} />
-      <Card className="space-y-4 p-5">
-        <h2 className="font-bold">Planner & focus preferences</h2>
-        <div className="space-y-3">
-          <PlannerModePicker useCase={useCase} value={plannerModes} onChange={setPlannerModes} />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <DurationFields value={duration} label="Default focus duration" onChange={(next) => {
-              setDuration(next);
-              queue('duration', next > 0 ? () => updateSettings({ pomodoroSeconds: next, pomodoroMinutes: next / 60 }) : undefined);
+  return <div id="planner-preferences" tabIndex={-1}>
+    <label className="settings-row settings-feature">
+      <Moon size={19} aria-hidden="true" />
+      <span><strong>Dark mode</strong><span className="settings-detail">Save the dark palette for this browser across Scheduler.</span></span>
+      <input type="checkbox" role="switch" aria-label="Dark mode" checked={isDark} onChange={(event) => {
+        const next = event.target.checked ? 'dark' : 'light';
+        setTheme(next);
+        setThemePreference(next);
+      }} />
+    </label>
+    {mobile && <MobileShortcutSettings />}
+    {showCourses && <div className="settings-row"><Class10Courses /></div>}
+    {useCase === 'study' && <ExamPresetPreferences key={activeStudent.id} />}
+    <div className="settings-row">
+      <div className="grid w-full gap-4 sm:grid-cols-2">
+        <DurationFields value={duration} label="Default focus duration" onChange={(next) => {
+          setDuration(next);
+          queue('duration', next > 0 ? () => updateSettings({ pomodoroSeconds: next, pomodoroMinutes: next / 60 }) : undefined);
+        }} />
+        <label className="block text-sm font-semibold">Focus completion ringtone (seconds)
+          <Input className="mt-1" type="number" min={1} max={maxFocusRingtoneSeconds} step={1}
+            value={ringtoneDuration} onBlur={() => flush('ringtone')} onChange={(event) => {
+              const { value, valueAsNumber, validity } = event.currentTarget;
+              setRingtoneDuration(value);
+              queue('ringtone', value && validity.valid ? () => updateSettings({ focusRingtoneSeconds: valueAsNumber }) : undefined);
             }} />
-            <label className="block text-sm font-semibold">Focus completion ringtone (seconds)
-              <Input className="mt-1" type="number" min={1} max={maxFocusRingtoneSeconds} step={1}
-                value={ringtoneDuration} onBlur={() => flush('ringtone')} onChange={(event) => {
-                  const { value, valueAsNumber, validity } = event.currentTarget;
-                  setRingtoneDuration(value);
-                  queue('ringtone', value && validity.valid ? () => updateSettings({ focusRingtoneSeconds: valueAsNumber }) : undefined);
-                }} />
-            </label>
-            {useCase === 'study' && <label className="block text-sm font-semibold">Target test score (%)
-              <Input className="mt-1" type="number" min={0} max={100} value={target}
-                onBlur={() => flush('score')} onChange={(event) => {
-                  const { value, valueAsNumber, validity } = event.currentTarget;
-                  setTarget(value);
-                  queue('score', value && validity.valid ? () => updateStudentProfile(activeStudent.id, { targetScore: valueAsNumber }) : undefined);
-                }} />
-            </label>}
-          </div>
-          <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
-            <input type="checkbox" className="accent-accent-primary" checked={db.settings.todoRollover !== false}
-              onChange={(event) => updateSettings({ todoRollover: event.target.checked })} />
-            Roll unfinished tasks over to today
-          </label>
-          <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
-            <input type="checkbox" className="accent-accent-primary" checked={isDark} onChange={(event) => {
-              setThemePreference(event.target.checked ? 'dark' : 'light');
-              toggleTheme();
-            }} /> Dark mode
-          </label>
-        </div>
-        <Button variant="outline" onClick={() => setProfileOpen(true)}>Manage profile and planners</Button>
-        {profileOpen && <StudentProfileModal open onClose={() => setProfileOpen(false)} onOpenPdfImport={onOpenPdfImport} />}
-      </Card>
-      {pdfEnabled && <Card className="p-5"><GeminiKeyEditor /></Card>}
-      <Card className="space-y-3 p-5">
-        <h2 className="flex items-center gap-2 font-bold"><Cloud size={18} className="text-accent-primary" />Account & sync</h2>
-        {account ? (
-          <>
-            <p className="text-sm text-text-secondary">{account.session.user.email}</p>
-            <p role="status" className="text-sm text-text-secondary">{cloudStatus}</p>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={retryCloudSync}>Sync now</Button>
-              {importLocalData && <Button variant="outline" onClick={importLocalData}>Import local planner</Button>}
-              <SignOutButton />
-            </div>
-            <DeleteAccountButton />
-          </>
-        ) : (
-          <>
-            <p className="text-sm text-text-secondary">This workspace is saved in this browser. Cloud sign-in is available when Supabase is configured for this deployment.</p>
-            <Button variant="danger" size="sm" onClick={() => {
-              if (window.confirm('Delete this browser’s workspace and start over?')) resetAllData?.();
-            }}>Reset local workspace</Button>
-          </>
-        )}
-      </Card>
+        </label>
+        {useCase === 'study' && <label className="block text-sm font-semibold">Target test score (%)
+          <Input className="mt-1" type="number" min={0} max={100} value={target}
+            onBlur={() => flush('score')} onChange={(event) => {
+              const { value, valueAsNumber, validity } = event.currentTarget;
+              setTarget(value);
+              queue('score', value && validity.valid ? () => updateStudentProfile(activeStudent.id, { targetScore: valueAsNumber }) : undefined);
+            }} />
+        </label>}
+      </div>
     </div>
-  );
+    <label className="settings-row settings-feature">
+      <span><strong>Roll unfinished tasks over to today</strong><span className="settings-detail">Keep the original due date when a task moves.</span></span>
+      <input type="checkbox" role="switch" aria-label="Roll unfinished tasks over to today" checked={db.settings.todoRollover !== false}
+        onChange={(event) => updateSettings({ todoRollover: event.target.checked })} />
+    </label>
+  </div>;
+}
+
+function ExamPresetPreferences() {
+  const { activeStudent } = useScheduler();
+  const exams = syllabusPresetPacks.filter(({ group }) => group === 'Entrance and competitive exams');
+  const profileExam = presetForProfile(activeStudent.grade, activeStudent.targetExam);
+  const initialExam = profileExam?.group === 'Entrance and competitive exams' ? profileExam.id
+    : exams.find(({ id }) => activeStudent.presetSubjectSelections?.[id])?.id;
+  const [id, setId] = useState(initialExam ?? '');
+  const pack = exams.find((exam) => exam.id === id);
+
+  return <div className="settings-row">
+    <div className="w-full space-y-3">
+      <label className="block text-sm font-semibold">Competitive exam preset
+        <Select className="mt-1" value={id} onChange={(event) => setId(event.target.value)}>
+          <option value="">Choose an exam</option>
+          {exams.map((exam) => <option key={exam.id} value={exam.id}>{exam.label}</option>)}
+        </Select>
+      </label>
+      {pack && <PresetSubjectChoices key={id} pack={pack} />}
+    </div>
+  </div>;
+}
+
+function AccountSettings() {
+  const { isolated, cloudStatus, retryCloudSync, importLocalData, resetAllData } = useScheduler();
+  const account = useAccount();
+
+  return <div id="account-sync" tabIndex={-1} className="space-y-4">
+    {account ? <>
+      <div className="settings-row"><strong>Sign-in email</strong>
+        <span className="settings-detail [overflow-wrap:anywhere]">{account.session.user.email || 'No email on file'}</span>
+      </div>
+      <div className="settings-row"><div><strong>Cloud sync</strong><p role="status" className="settings-detail">{cloudStatus}</p></div>
+        <Button id="account-sync-now" variant="outline" onClick={retryCloudSync}>Sync now</Button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {importLocalData && <Button id="account-import" variant="outline" onClick={importLocalData}>Import local planner</Button>}
+        <SignOutButton id="account-sign-out" />
+      </div>
+      <DeleteAccountButton />
+    </> : isolated ? <>
+      <p className="settings-detail">This testing workspace is stored in this browser.</p>
+      <SignOutButton id="account-sign-out" />
+    </> : <>
+      <p className="settings-detail">This workspace is saved in this browser. Cloud sign-in is available when Supabase is configured for this deployment.</p>
+      <Button id="account-reset" variant="danger" size="sm" onClick={() => {
+        if (window.confirm('Delete this browser’s workspace and start over?')) resetAllData?.();
+      }}>Reset local workspace</Button>
+    </>}
+  </div>;
 }

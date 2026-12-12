@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { RequiredMark } from '@/components/ui/Primitives';
 import { workspaceModes } from '@/services/workspaceModes';
 import type { PlannerMode, UseCase } from '@/types/scheduler';
 
@@ -16,7 +17,7 @@ export function PlannerModePicker({ value, onChange, useCase = 'study' }: {
   const labels = workspaceModes[useCase];
   return (
     <fieldset className="min-w-0" aria-describedby={value.length ? undefined : errorId}>
-      <legend className="mb-2 text-xs font-bold">Planner modes</legend>
+      <legend className="mb-2 text-xs font-bold">Planner modes<RequiredMark /></legend>
       <div className="grid gap-2 sm:grid-cols-2">
         {MODES.map(({ id, label, description }) => {
           const checked = value.includes(id);
