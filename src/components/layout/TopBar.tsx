@@ -1,3 +1,6 @@
+import { AddSessionsModal } from '@/components/planner/AddSessionsModal';
+import { TodoAddForm } from '@/components/todos/TodoAddForm';
+import { SyncStatus } from './SyncStatus';
 import { useRef, useState, useEffect } from 'react';
 import {
   AlertTriangle,
@@ -7,6 +10,7 @@ import {
   ChevronDown,
   History,
   Moon,
+  Plus,
   Sun,
   Trash2,
   UserCog,
@@ -52,9 +56,10 @@ export function TopBar({ changesOpen, onOpenChanges, onOpenWeeklyPlanner, onSear
     activeView,
     setActiveView,
     setThemePreference,
-    workspaceLabels, useCase,
+    workspaceLabels, useCase, today, isViewAvailable, subjectOptions,
   } = useScheduler();
 
+  const [quickAdd, setQuickAdd] = useState<'menu' | 'task' | 'session'>();
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [addStudentOpen, setAddStudentOpen] = useState(false);
   const [profileEditor, setProfileEditor] = useState<{ tab: 'profile' | 'planner'; archiveId?: string }>();
@@ -82,6 +87,9 @@ export function TopBar({ changesOpen, onOpenChanges, onOpenWeeklyPlanner, onSear
       return;
     }
     switch (destination.command) {
+      case 'quick-task': setQuickAdd('task'); break;
+      case 'quick-session': setQuickAdd('session'); break;
+      case 'quick-timer': onSearchNavigate({ view: 'focus' }); break;
       case 'changes': onOpenChanges(); break;
       case 'theme': switchTheme(); break;
       case 'add-profile': setAddStudentOpen(true); break;
@@ -99,6 +107,12 @@ export function TopBar({ changesOpen, onOpenChanges, onOpenWeeklyPlanner, onSear
         <UniversalSearch onSelect={selectSearchResult} />
 
         <div className="topbar-actions flex min-w-0 items-center gap-1 min-[360px]:gap-2 sm:gap-3">
+          <SyncStatus />
+          {(isViewAvailable('todos') || isViewAvailable('planner') || isViewAvailable('focus')) &&
+            <button type="button" aria-label="Quick add" title="Quick add" aria-haspopup="dialog"
+              onClick={() => setQuickAdd('menu')} className="topbar-tool inline-flex lg:hidden">
+              <Plus size={18} aria-hidden="true" />
+            </button>}
           <div role="group" aria-label="Workspace tools" className="topbar-tool-group">
             <button type="button" onClick={() => setActiveView('guide')}
               aria-label={userGuideLabel} aria-current={activeView === 'guide' ? 'page' : undefined}
@@ -237,6 +251,21 @@ export function TopBar({ changesOpen, onOpenChanges, onOpenWeeklyPlanner, onSear
           </div>
         </div>
       </header>
+
+      {quickAdd === 'menu' && <Modal open title="Quick add" onClose={() => setQuickAdd(undefined)}>
+        <div className="grid gap-2">
+          {isViewAvailable('todos') && <Button variant="outline" onClick={() => setQuickAdd('task')}>Add task</Button>}
+          {isViewAvailable('planner') && <Button variant="outline" onClick={() => setQuickAdd('session')}>Add session</Button>}
+          {isViewAvailable('focus') && <Button variant="outline" onClick={() => {
+            setQuickAdd(undefined);
+            onSearchNavigate({ view: 'focus' });
+          }}>Open Focus Timer</Button>}
+        </div>
+      </Modal>}
+      {quickAdd === 'task' && <Modal open title="Add task" onClose={() => setQuickAdd(undefined)}>
+        <TodoAddForm date={today} onAdded={() => setQuickAdd(undefined)} />
+      </Modal>}
+      {quickAdd === 'session' && <AddSessionsModal date={today} subject={subjectOptions[0] ?? ''} onClose={() => setQuickAdd(undefined)} />}
 
       <Modal
         open={addStudentOpen}

@@ -19,14 +19,14 @@ const workflows = [
 
 const features = [
   {
-    title: 'Daily Plans & Rollover To-Dos', text: 'Plan structured sessions and carry unfinished to-dos forward to the next day.',
+    title: 'Daily Plans & Recurring To-Dos', text: 'Plan sessions, repeat regular tasks, and move unfinished work forward in one tap.',
     icon: CalendarDays, kind: 'plan',
-    details: ['Switch between Daily Planner and Weekly Planner.', 'Set task priorities and due dates. Rolled-over tasks keep their original due date.'],
+    details: ['Switch between Daily Planner and Weekly Planner.', 'Choose daily, weekly, or custom repeats, and undo a quick change when plans shift.'],
   },
   {
     title: 'Focus Timer & Stopwatch', text: 'Use Timer to count down a planned session or Stopwatch to see how long open-ended work takes.',
     icon: Timer, kind: 'focus',
-    details: ['Set your default countdown and how long the completion ringtone plays.', 'Save timed sessions to Study Log and filter them by subject, project, or category.'],
+    details: ['Use automatic Pomodoro breaks and opt in to completion notifications.', 'Save study time and notes against your syllabus or revision plan.', 'Install Scheduler on your phone to use Focus Lock for an immersive timer with return reminders and app-switch tracking.'],
   },
   {
     title: 'Attendance & Check-ins', text: 'Log attendance or check-ins, follow your streak, and review totals by week or month.',
@@ -36,7 +36,7 @@ const features = [
   {
     title: 'Test & Progress Analytics', text: 'Explore test scores and trends to see where your next review should focus.',
     icon: ChartNoAxesCombined, kind: 'score',
-    details: ['Record scores and revision notes for scheduled or manual tests.', 'Filter results by subject and download an Excel report.'],
+    details: ['Record scores and revision notes for scheduled or manual tests.', 'Export upcoming tests, deadlines and sessions to Google Calendar or Apple Calendar.'],
   },
 ];
 
@@ -247,7 +247,7 @@ export function LandingPage({ signedIn, local }: { signedIn: boolean; local: boo
         </section>
 
         <section id="features" className="lp-section lp-wrap">
-          <div className="lp-section-intro lp-reveal"><div><p className="lp-eyebrow">The toolkit</p><h2>From a full week<br />to <em>one small task.</em></h2></div><p>Build a schedule, sit down to focus, and reflect on what worked. Use Workspace features in Settings to keep the tools you need and bring the others back with their saved progress whenever you want.</p></div>
+          <div className="lp-section-intro lp-reveal"><div><p className="lp-eyebrow">The toolkit</p><h2>From a full week<br />to <em>one small task.</em></h2></div><p>Build a schedule, sit down to focus, and reflect on what worked. Quick-add a task or session from Search, keep working offline after your first visit, and export a workspace backup from Settings.</p></div>
           <div className="lp-bento">
             <article className="lp-feature lp-feature-timetable lp-reveal">
               <div className="lp-feature-copy">

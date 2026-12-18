@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { defineConfig, loadEnv } from 'vite';
@@ -88,6 +89,26 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
     },
     plugins: [
       react(),
+      {
+        name: 'scheduler-offline-shell',
+        apply: 'build',
+        enforce: 'post',
+        writeBundle(output, bundle) {
+          const worker = readFileSync('public/sw.js', 'utf8');
+          const shellFiles = [...new Set(['/index.html', '/manifest.webmanifest', '/theme-init.js',
+            '/brand/google-g.svg',
+            '/brand/scheduler-logo.png', '/brand/scheduler-logo-dark.png',
+            '/brand/scheduler-icon-192.png', '/brand/scheduler-icon-512.png',
+            ...Object.keys(bundle).filter((name) => name.startsWith('assets/')).map((name) => '/' + name),
+          ])];
+          const directory = output.dir ?? 'dist';
+          const hash = createHash('sha256').update(worker);
+          for (const file of shellFiles) hash.update(readFileSync(path.join(directory, file)));
+          const cacheName = 'scheduler-shell-' + hash.digest('hex').slice(0, 16);
+          writeFileSync(path.join(directory, 'sw.js'),
+            `self.schedulerShell = ${JSON.stringify({ cacheName, shellFiles })};\n${worker}`);
+        },
+      },
       {
         name: 'scheduler-netlify-headers',
         apply: 'build',

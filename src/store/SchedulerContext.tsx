@@ -1,9 +1,10 @@
-import type { RevisionItem, RevisionLink, RevisionPlan } from '@/types/revision';
+import type { CloudSyncState } from './useCloudWorkspace';
+import type { RevisionItem, RevisionLink, RevisionPlan, RevisionRound } from '@/types/revision';
 import { revisionSchedule } from '@/services/revision';
 import { applyProfileSyllabusPreset, importSyllabusSubjects, type PresetImport } from '@/services/syllabusPresetImport';
 import type { Syllabus, SyllabusLink } from '@/types/syllabus';
 import { applyLinkedCompletion, chapterTitle, emptySyllabus, linkedCompletion, updateStudentSyllabus } from '@/services/syllabus';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActiveView,
   AppSettings,
@@ -18,6 +19,7 @@ import {
   TestRecord,
   FocusSession,
   FocusMode,
+  FocusLockMode,
   PlannerMode,
   TodoItem,
   SubjectCategory,
@@ -33,9 +35,12 @@ import { maxFocusSeconds } from '@/services/focusTime';
 import { maxProfilesPerAccount, profileLimitMessage } from '@/services/workspaceDefaults';
 import { getSubjectBadgeStyle } from '@/utils/subjectColors';
 import { plainText } from '@/utils/plainText';
-import { addDays, getDayName, isIsoCalendarDate, toIsoDate } from '@/utils/dateUtils';
+import { addDays, getDayName, isIsoCalendarDate, shiftIsoDate, toIsoDate } from '@/utils/dateUtils';
 
-type TodoFields = Pick<TodoItem, 'title' | 'subject' | 'priority' | 'dueDate'>;
+import { resolveTodo, saveTodo, validRecurrence } from '@/services/recurringTodos';
+import { undoWorkspace } from '@/services/undoWorkspace';
+
+type TodoFields = Pick<TodoItem, 'title' | 'subject' | 'priority' | 'dueDate' | 'recurrence'>;
 type SessionFields = Pick<StudyDayItem, 'topic' | 'subject' | 'date' | 'notes' | 'status' | 'isTest'>;
 type TestFields = Pick<TestRecord, 'title' | 'subject' | 'date' | 'notes' | 'status' | 'marksObtained' | 'maxMarks' | 'priority' | 'syllabusChapterIds' | 'revisionPlanId'>;
 
@@ -88,6 +93,12 @@ interface SchedulerContextValue {
   updateArchive: (id: string, name: string, modes: PlannerMode[]) => boolean;
   toggleTodo: (id: string) => void;
   deleteTodo: (id: string) => void;
+  moveTodos: (ids: string[]) => void;
+  moveStudyDays: (ids: string[]) => void;
+  undoNotice?: { message: string; undo: () => void };
+  dismissUndo: () => void;
+  workspaceGeneration: number;
+  restoreWorkspace: (data: SchedulerDatabase) => boolean;
   today: string;
   activeView: ActiveView;
   setActiveView: (view: ActiveView) => void;
@@ -148,12 +159,32 @@ interface SchedulerContextValue {
   }) => void;
   deleteTest: (testId: string) => void;
   toggleReviewComplete: (id: string) => void;
-  updateTimetable: (update: (previous: TimetableSchedule) => TimetableSchedule) => void;
-  recordFocusSession: (subject: string, durationSeconds: number, mode: FocusMode, chapterId?: string, revisionLink?: RevisionLink) => void;
+  updateTimetable: (
+    update: (previous: TimetableSchedule) => TimetableSchedule,
+    undoMessage?: string,
+    undo?: (before: TimetableSchedule, after: TimetableSchedule, current: TimetableSchedule) => TimetableSchedule,
+  ) => void;
+  recordFocusSession: (
+    subject: string,
+    durationSeconds: number,
+    mode: FocusMode,
+    chapterId?: string,
+    revisionLink?: RevisionLink,
+    metadata?: {
+      note?: string;
+      focusLockMode?: FocusLockMode;
+      avoidedDistractions?: string[];
+      distractionCount?: number;
+      awaySeconds?: number;
+      interrupted?: boolean;
+    },
+  ) => string | undefined;
+  saveFocusSessionDetails: (id: string, note: string, checkOff?: { topicId: string } | { itemId: string; round: RevisionRound }) => void;
   deleteFocusSession: (id: string) => void;
   updateSettings: (partial: Partial<AppSettings>) => void;
   resetAllData?: () => void;
   cloudStatus?: string;
+  cloudSyncState?: CloudSyncState;
   retryCloudSync?: () => void;
   syncWorkspace?: () => Promise<boolean>;
   importLocalData?: () => void;
@@ -171,10 +202,10 @@ function saveStudyDay(db: SchedulerDatabase, day: StudyDayItem): StudyDayItem[] 
 }
 
 function rollOverTodos(db: SchedulerDatabase, today: string): SchedulerDatabase {
-  if (db.settings.todoRollover === false || !db.todos?.some((todo) => !todo.completed && todo.date < today)) return db;
+  if (db.settings.todoRollover === false || !db.todos?.some((todo) => !todo.recurrence && !todo.seriesId && !todo.skipped && !todo.completed && todo.date < today)) return db;
   return {
     ...db,
-    todos: db.todos.map((todo) => !todo.completed && todo.date < today ? { ...todo, date: today } : todo),
+    todos: db.todos.map((todo) => !todo.recurrence && !todo.seriesId && !todo.skipped && !todo.completed && todo.date < today ? { ...todo, date: today } : todo),
   };
 }
 
@@ -202,9 +233,12 @@ function archivePlanner(db: SchedulerDatabase, student: StudentProfile): Archive
 interface WorkspaceState {
   db: SchedulerDatabase;
   isolated?: boolean;
+  // Evaluate against the latest workspace synchronously, including pending local edits.
   setDb: (update: (previous: SchedulerDatabase) => SchedulerDatabase) => void;
+  replaceDb?: (next: SchedulerDatabase) => boolean;
   resetAllData?: () => void;
   status?: string;
+  syncState?: CloudSyncState;
   retry?: () => void;
   sync?: () => Promise<boolean>;
   importLocalData?: () => void;
@@ -212,6 +246,45 @@ interface WorkspaceState {
 
 export function SchedulerProvider({ children, workspace }: { children: React.ReactNode; workspace: WorkspaceState }) {
   const { db, setDb } = workspace;
+  const [undoNotice, setUndoNotice] = useState<SchedulerContextValue['undoNotice']>();
+  const latestUndo = useRef<SchedulerContextValue['undoNotice']>();
+  const undoTimeout = useRef<number>();
+  const dismissUndo = () => {
+    window.clearTimeout(undoTimeout.current);
+    latestUndo.current = undefined;
+    setUndoNotice(undefined);
+  };
+  useEffect(() => () => window.clearTimeout(undoTimeout.current), []);
+  const applyChange = (message: string | undefined, update: (previous: SchedulerDatabase) => SchedulerDatabase, restore = undoWorkspace) => {
+    let inverse: ((current: SchedulerDatabase) => SchedulerDatabase) | undefined;
+    setDb((before) => {
+      const after = update(before);
+      if (message && after !== before) inverse = (current) => current.students.some(({ id }) => id === activeStudent.id)
+        ? restore(before, after, current) : current;
+      return after;
+    });
+    if (!inverse || !message) return;
+    const revert = inverse;
+    const notice = { message, undo: () => {
+      if (notice !== latestUndo.current) return;
+      dismissUndo();
+      setDb(revert);
+    } };
+    window.clearTimeout(undoTimeout.current);
+    latestUndo.current = notice;
+    setUndoNotice(notice);
+    undoTimeout.current = window.setTimeout(dismissUndo, 6500);
+  };
+  const [workspaceGeneration, setWorkspaceGeneration] = useState(0);
+  const restoreWorkspace = (data: SchedulerDatabase) => {
+    if (workspace.replaceDb && !workspace.replaceDb(data)) return false;
+    if (!workspace.replaceDb) setDb(() => data);
+    dismissUndo();
+    setWorkspaceGeneration((generation) => generation + 1);
+    setFocusRequest(undefined);
+    setActiveView('dashboard');
+    return true;
+  };
   const [requestedView, setActiveView] = useState<ActiveView>('dashboard');
   const [focusRequest, setFocusRequest] = useState<{ studentId: string; chapterId: string }>();
   const clearFocusRequest = useCallback(() => setFocusRequest(undefined), []);
@@ -236,7 +309,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     };
   }, [setDb]);
   useEffect(() => {
-    if (db.todos?.some((todo) => !todo.completed && todo.date < today)) {
+    if (db.todos?.some((todo) => !todo.recurrence && !todo.seriesId && !todo.skipped && !todo.completed && todo.date < today)) {
       setDb((previous) => rollOverTodos(previous, today));
     }
   }, [db.todos, db.settings.todoRollover, setDb, today]);
@@ -496,14 +569,14 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   const addTodo = (input: Omit<TodoItem, 'id' | 'studentId' | 'completed' | 'date'>) => {
     const title = plainText(input.title).slice(0, 200);
     const subject = plainText(input.subject).slice(0, 100);
-    if (!title || !subject || !isIsoCalendarDate(input.dueDate) || !['High', 'Medium', 'Low'].includes(input.priority)) return;
+    if (!title || !subject || !isIsoCalendarDate(input.dueDate) || !['High', 'Medium', 'Low'].includes(input.priority) || !validRecurrence(input.recurrence)) return;
     const todo: TodoItem = {
       ...input,
       subject,
       id: crypto.randomUUID(),
       studentId: activeStudent.id,
       title,
-      date: input.dueDate < today && db.settings.todoRollover !== false ? today : input.dueDate,
+      date: !input.recurrence && input.dueDate < today && db.settings.todoRollover !== false ? today : input.dueDate,
       completed: false,
     };
     setDb((previous) => ({ ...previous, todos: [...(previous.todos ?? []), todo] }));
@@ -512,16 +585,33 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   const updateTodo = (id: string, input: TodoFields) => {
     const title = plainText(input.title).slice(0, 200);
     const subject = plainText(input.subject).slice(0, 100);
-    if (!title || !subject || !isIsoCalendarDate(input.dueDate) || !['High', 'Medium', 'Low'].includes(input.priority)) return false;
-    setDb((previous) => ({
-      ...previous,
-      todos: previous.todos?.map((item) => {
-        if (item.id !== id || item.studentId !== activeStudent.id) return item;
-        const date = item.dueDate === input.dueDate ? item.date : input.dueDate;
-        return { ...item, ...input, title, subject,
-          date: !item.completed && previous.settings.todoRollover !== false && date < today ? today : date };
-      }),
-    }));
+    if (!title || !subject || !isIsoCalendarDate(input.dueDate) || !['High', 'Medium', 'Low'].includes(input.priority) || !validRecurrence(input.recurrence)) return false;
+    const newSeriesId = crypto.randomUUID();
+    const original = resolveTodo(db.todos ?? [], id, activeStudent.id, today);
+    applyChange(original && original.dueDate !== input.dueDate ? 'Task rescheduled' : undefined, (previous) => {
+      const todos = previous.todos ?? [];
+      const item = resolveTodo(todos, id, activeStudent.id, today);
+      if (!item) return previous;
+      const { recurrence, ...fields } = input;
+      const series = todos.find((entry) => entry.id === item.seriesId && entry.recurrence);
+      const date = item.dueDate === input.dueDate ? item.date : input.dueDate;
+      if (!item.seriesId && recurrence && !item.completed && !item.syllabusLink && !item.revisionTarget) {
+        return { ...previous, todos: saveTodo(todos, { ...item, ...fields, title, subject, date, recurrence }) };
+      }
+      const updated = { ...item, ...fields, title, subject,
+        date: !item.seriesId && !item.completed && previous.settings.todoRollover !== false && date < today ? today : date };
+      let next = saveTodo(todos, updated);
+      if (series) {
+        next = recurrence
+          ? saveTodo(next, { ...series, title, subject, priority: input.priority, recurrence })
+          : next.filter((entry) => entry.id !== series.id && (entry.seriesId !== series.id || entry.id === updated.id || entry.completed || entry.date < today));
+      } else if (recurrence) {
+        // Keep the original linked or completed task as its own record.
+        next.push({ ...updated, id: newSeriesId, seriesId: undefined, completed: false, syllabusLink: undefined, revisionTarget: undefined,
+          date: shiftIsoDate(date, recurrence.kind === 'weekly' ? 7 : 1), recurrence });
+      }
+      return { ...previous, todos: next };
+    });
     return true;
   };
 
@@ -531,7 +621,10 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     const subject = plainText(input.subject).slice(0, 100);
     const notes = plainText(input.notes ?? '').slice(0, 2000);
     const newTestId = crypto.randomUUID();
-    setDb((previous) => {
+    const original = resolveStudyDay(db, id);
+    const feedback = original && (original.date !== input.date ? 'Session rescheduled'
+      : original.status !== input.status ? 'Session status updated' : undefined);
+    applyChange(feedback, (previous) => {
       const day = resolveStudyDay(previous, id);
       if (!day) return previous;
       const linked = previous.tests.filter((test) => test.studyDayId === id && test.studentId === day.studentId);
@@ -572,7 +665,10 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
       || input.maxMarks <= 0 || input.marksObtained < 0 || input.marksObtained > input.maxMarks)) return false;
     const subject = plainText(input.subject).slice(0, 100);
     const gradedAt = new Date().toISOString();
-    setDb((previous) => ({
+    const feedback = entry.date !== input.date ? 'Entry rescheduled'
+      : entry.status !== input.status || (scored && (entry.marksObtained !== input.marksObtained || entry.maxMarks !== input.maxMarks))
+        ? 'Entry status or score updated' : undefined;
+    applyChange(feedback, (previous) => ({
       ...previous,
       tests: previous.tests.map((test) => test.id === id && test.studentId === activeStudent.id
         ? { ...test, ...input, title, subject,
@@ -608,21 +704,61 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   };
 
   const toggleTodo = (id: string) => {
-    setDb((previous) => {
-      const todo = previous.todos?.find((item) => item.id === id && item.studentId === activeStudent.id);
+    const original = resolveTodo(db.todos ?? [], id, activeStudent.id, today);
+    applyChange(original?.completed ? 'Task reopened' : 'Task completed', (previous) => {
+      const todos = previous.todos ?? [];
+      const todo = resolveTodo(todos, id, activeStudent.id, today);
       if (!todo) return previous;
       const completed = !todo.completed;
-      const date = !completed && previous.settings.todoRollover !== false && todo.date < today ? today : todo.date;
-      const next = { ...previous, todos: previous.todos?.map((item) => item === todo ? { ...item, completed, date } : item) };
+      const date = !todo.seriesId && !completed && previous.settings.todoRollover !== false && todo.date < today ? today : todo.date;
+      const next = { ...previous, todos: saveTodo(todos, { ...todo, completed, date }) };
       return applyLinkedCompletion(next, todo.studentId, todo.syllabusLink, completed, today);
     });
   };
 
   const deleteTodo = (id: string) => {
-    setDb((previous) => ({
-      ...previous,
-      todos: previous.todos?.filter((todo) => todo.id !== id || todo.studentId !== activeStudent.id),
-    }));
+    applyChange('Task deleted', (previous) => {
+      const todos = previous.todos ?? [];
+      const todo = resolveTodo(todos, id, activeStudent.id, today);
+      if (!todo) return previous;
+      return { ...previous, todos: todo.seriesId ? saveTodo(todos, { ...todo, skipped: true })
+        : todos.filter((item) => item.id !== id) };
+    });
+  };
+
+  const moveTodos = (ids: string[]) => {
+    applyChange(ids.length > 1 ? 'Tasks moved one day' : 'Task moved one day', (previous) => {
+      const saved = previous.todos ?? [];
+      let todos = saved;
+      for (const id of new Set(ids)) {
+        const item = resolveTodo(saved, id, activeStudent.id, today);
+        if (!item || item.completed) continue;
+        const date = shiftIsoDate(item.date, 1);
+        todos = saveTodo(todos, { ...item, date, dueDate: date });
+      }
+      return todos === saved ? previous : { ...previous, todos };
+    });
+  };
+
+  const moveStudyDays = (ids: string[]) => {
+    applyChange(ids.length > 1 ? 'Sessions moved one day' : 'Session moved one day', (previous) => {
+      let studyDays = previous.studyDays;
+      const dates = new Map<string, string>();
+      for (const id of new Set(ids)) {
+        const day = resolveStudyDay(previous, id);
+        if (!day || day.status === 'completed' || day.status === 'holiday') continue;
+        const date = shiftIsoDate(day.date, 1);
+        const timetable = day.timetable && { ...day.timetable,
+          overrides: [...new Set([...(day.timetable.overrides ?? []), 'date'] as const)] };
+        dates.set(id, date);
+        studyDays = saveStudyDay({ ...previous, studyDays }, { ...day, date, day: getDayName(date), timetable });
+      }
+      if (!dates.size) return previous;
+      return { ...previous, studyDays, tests: previous.tests.map((test) => {
+        const date = test.studentId === activeStudent.id && test.studyDayId ? dates.get(test.studyDayId) : undefined;
+        return date ? { ...test, date } : test;
+      }) };
+    });
   };
 
   const navigateToView = (view: ActiveView) => {
@@ -675,6 +811,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   };
 
   const removeStudent = (studentId: string) => {
+    dismissUndo();
     setDb((prev) => {
       if (prev.students.length <= 1) return prev;
       const remainingStudents = prev.students.filter((s) => s.id !== studentId);
@@ -740,6 +877,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   };
 
   const resetCurrentPlanner = (studentId: string) => {
+    dismissUndo();
     setDb((prev) => ({
       ...prev,
       studyDays: prev.studyDays.map((day) =>
@@ -820,6 +958,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   };
 
   const reactivatePlanner = (studentId: string, archiveId: string) => {
+    dismissUndo();
     setDb((prev) => {
       const student = prev.students.find((s) => s.id === studentId);
       const archive = student?.archivedPlanners?.find((item) => item.id === archiveId);
@@ -873,7 +1012,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   };
 
   const toggleTaskStatus = (dayId: string, status: TaskCompletionStatus) => {
-    setDb((prev) => {
+    applyChange('Session status updated', (prev) => {
       const day = resolveStudyDay(prev, dayId);
       if (!day) return prev;
       const next = { ...prev, studyDays: saveStudyDay(prev, {
@@ -958,7 +1097,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   };
 
   const toggleCatchUpDone = (dayId: string) => {
-    setDb((prev) => {
+    applyChange('Catch-up status updated', (prev) => {
       const day = resolveStudyDay(prev, dayId);
       return day ? { ...prev, studyDays: saveStudyDay(prev, { ...day, catchUpCompleted: !day.catchUpCompleted }) } : prev;
     });
@@ -1013,7 +1152,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   };
 
   const deleteStudyDay = (dayId: string) => {
-    setDb((prev) => {
+    applyChange('Session deleted', (prev) => {
       const day = resolveStudyDay(prev, dayId);
       if (!day) return prev;
       const studyDays = day.timetable
@@ -1069,7 +1208,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   };
 
   const toggleReviewComplete = (id: string) => {
-    setDb((previous) => ({
+    applyChange('Entry status updated', (previous) => ({
       ...previous,
       tests: previous.tests.map((test) => test.id !== id || test.studentId !== activeStudent.id || test.marksObtained !== null
         ? test
@@ -1078,7 +1217,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   };
 
   const deleteTest = (testId: string) => {
-    setDb((prev) => {
+    applyChange('Entry deleted', (prev) => {
       const deleted = prev.tests.find((test) => test.id === testId && test.studentId === activeStudent.id);
       if (!deleted) return prev;
       const tests = prev.tests.filter((test) => test !== deleted);
@@ -1090,10 +1229,23 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     });
   };
 
-  const recordFocusSession = (subject: string, durationSeconds: number, mode: FocusMode, chapterId?: string, revisionLink?: RevisionLink) => {
-    if (!Number.isInteger(durationSeconds) || durationSeconds < 1 || (mode === 'timer' && durationSeconds > maxFocusSeconds)) return;
+  const recordFocusSession: SchedulerContextValue['recordFocusSession'] = (
+    subject,
+    durationSeconds,
+    mode,
+    chapterId,
+    revisionLink,
+    metadata,
+  ) => {
+    const minimumSeconds = metadata?.interrupted ? 0 : 1;
+    if (!Number.isInteger(durationSeconds) || durationSeconds < minimumSeconds ||
+      (mode === 'timer' && durationSeconds > maxFocusSeconds)) return;
     const id = crypto.randomUUID();
     const completedAt = new Date().toISOString();
+    const cleanNote = metadata?.note ? plainText(metadata.note).slice(0, 300) : '';
+    const avoided = metadata?.avoidedDistractions
+      ?.map((tag) => plainText(tag).slice(0, 28))
+      .filter(Boolean);
     setDb((prev) => ({
       ...prev,
       focusSessions: [
@@ -1109,12 +1261,43 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
           durationMinutes: durationSeconds / 60,
           durationSeconds,
           completedAt,
+          ...(cleanNote ? { note: cleanNote } : {}),
+          ...(metadata?.focusLockMode ? { focusLockMode: metadata.focusLockMode } : {}),
+          ...(avoided?.length ? { avoidedDistractions: [...new Set(avoided)] } : {}),
+          ...(typeof metadata?.distractionCount === 'number' && Number.isFinite(metadata.distractionCount)
+            ? { distractionCount: Math.max(0, Math.round(metadata.distractionCount)) } : {}),
+          ...(typeof metadata?.awaySeconds === 'number' && Number.isFinite(metadata.awaySeconds)
+            ? { awaySeconds: Math.max(0, Math.round(metadata.awaySeconds)) } : {}),
+          ...(metadata?.interrupted ? { interrupted: true } : {}),
         },
       ].reduceRight<FocusSession[]>((retained, session, index, list) => {
         if (session.syllabusChapterId || session.revisionLink || index >= list.length - 250) retained.push(session);
         return retained;
       }, []).reverse(),
     }));
+    return id;
+  };
+
+  const saveFocusSessionDetails: SchedulerContextValue['saveFocusSessionDetails'] = (id, note, checkOff) => {
+    setDb((previous) => {
+      const session = previous.focusSessions?.find((entry) => entry.id === id && entry.studentId === activeStudent.id);
+      if (!session) return previous;
+      const cleanNote = plainText(note).slice(0, 300);
+      const next = cleanNote ? { ...previous, focusSessions: previous.focusSessions?.map((entry) =>
+        entry === session ? { ...entry, note: cleanNote } : entry) } : previous;
+      if (!checkOff) return next;
+      if ('topicId' in checkOff && session.syllabusChapterId) {
+        return applyLinkedCompletion(next, session.studentId, { chapterId: session.syllabusChapterId, topicId: checkOff.topicId }, true, today);
+      }
+      if ('itemId' in checkOff && session.revisionLink) {
+        const { planId, chapterId } = session.revisionLink;
+        if (!ownsRevision(next, planId) || !next.revisionPlans?.some((plan) => plan.id === planId && !plan.archived)) return next;
+        return { ...next, revisionItems: next.revisionItems?.map((item) =>
+          item.selected && item.id === checkOff.itemId && item.planId === planId && (item.id === chapterId || item.parentId === chapterId)
+            ? { ...item, [checkOff.round]: true } : item) };
+      }
+      return next;
+    });
   };
 
   const deleteFocusSession = (id: string) => {
@@ -1124,20 +1307,23 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     }));
   };
 
-  const updateTimetable = (update: (previous: TimetableSchedule) => TimetableSchedule) => {
+  const updateTimetable: SchedulerContextValue['updateTimetable'] = (update, undoMessage, undo) => {
     const mode = timetableModeFor(useCase);
-    setDb((prev) => ({
-      ...prev,
-      students: prev.students.map((student) => {
-        if (student.id !== activeStudent.id) return student;
-        const saved = student.timetable ?? emptyTimetable;
-        const schedule = update(timetableFor(saved, mode));
-        const timetable = mode === 'study'
-          ? { ...schedule, workspaceSchedules: saved.workspaceSchedules }
-          : { ...saved, workspaceSchedules: { ...saved.workspaceSchedules, [mode]: schedule } };
-        return { ...student, timetable };
-      }),
-    }));
+    const read = (db: SchedulerDatabase) => timetableFor(db.students.find(({ id }) => id === activeStudent.id)?.timetable, mode);
+    const write = (db: SchedulerDatabase, change: typeof update) => {
+      const student = db.students.find(({ id }) => id === activeStudent.id);
+      if (!student) return db;
+      const saved = student.timetable ?? emptyTimetable;
+      const prior = timetableFor(saved, mode);
+      const schedule = change(prior);
+      if (schedule === prior) return db;
+      const timetable = mode === 'study'
+        ? { ...schedule, workspaceSchedules: saved.workspaceSchedules }
+        : { ...saved, workspaceSchedules: { ...saved.workspaceSchedules, [mode]: schedule } };
+      return { ...db, students: db.students.map((entry) => entry === student ? { ...entry, timetable } : entry) };
+    };
+    applyChange(undoMessage, (previous) => write(previous, update), undo && ((before, after, current) =>
+      write(current, (schedule) => undo(read(before), read(after), schedule))));
   };
 
   const updateSettings = (partial: Partial<AppSettings>) => {
@@ -1171,6 +1357,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
         plannerModes,
         setPlannerModes,
         addTodo, updateTodo, updateStudyDay, updateTest, updateArchive,
+        moveTodos, moveStudyDays, undoNotice, dismissUndo, workspaceGeneration, restoreWorkspace,
         toggleTodo,
         deleteTodo,
         today,
@@ -1196,12 +1383,14 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
         deleteTest,
         toggleReviewComplete,
         recordFocusSession,
+        saveFocusSessionDetails,
         deleteFocusSession,
         updateTimetable,
         updateSettings,
         isolated: workspace.isolated,
         resetAllData: workspace.resetAllData,
         cloudStatus: workspace.status,
+        cloudSyncState: workspace.syncState,
         retryCloudSync: workspace.retry,
         syncWorkspace: workspace.sync,
         importLocalData: workspace.importLocalData,

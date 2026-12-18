@@ -13,7 +13,7 @@ export function UniversalSearch({ onSelect }: { onSelect: (destination: SearchRe
   const { isDark } = useTheme();
   const signedIn = Boolean(useAccount());
   const { db, activeStudent, useCase, plannerModes, hasAcademicTracking, workspaceLabels, studentStudyDays,
-    studentTests, studentAttendance, studentFocusSessions, categories, isolated, importLocalData } = workspace;
+    studentTests, studentAttendance, studentFocusSessions, categories, isolated, importLocalData, today } = workspace;
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [limit, setLimit] = useState(pageSize);
@@ -24,9 +24,9 @@ export function UniversalSearch({ onSelect }: { onSelect: (destination: SearchRe
 
   const index = useMemo(() => buildWorkspaceSearch({
     db, activeStudent, useCase, plannerModes, hasAcademicTracking, workspaceLabels, studentStudyDays,
-    studentTests, studentAttendance, studentFocusSessions, categories, isolated, importLocalData,
+    studentTests, studentAttendance, studentFocusSessions, categories, isolated, importLocalData, today,
   }, isDark, signedIn), [db, activeStudent, useCase, plannerModes, hasAcademicTracking, workspaceLabels, studentStudyDays,
-    studentTests, studentAttendance, studentFocusSessions, categories, isolated, importLocalData, isDark, signedIn]);
+    studentTests, studentAttendance, studentFocusSessions, categories, isolated, importLocalData, today, isDark, signedIn]);
   const results = useMemo(() => open ? searchWorkspace(index, query) : [], [index, open, query]);
 
   useEffect(() => {
@@ -107,7 +107,7 @@ export function UniversalSearch({ onSelect }: { onSelect: (destination: SearchRe
     {open && <div id={resultsId} className="topbar-popover absolute left-0 top-full z-30 mt-2 max-h-[55dvh] w-[min(34rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain p-2 lg:max-h-[65dvh]"
       aria-label="Search results">
       <p role="status" className="px-2.5 py-1.5 text-xs font-semibold text-text-secondary">
-        {query.trim() ? results.length ? results.length + (results.length === 1 ? ' result' : ' results') : 'No matching results' : 'Workspace pages'}
+        {query.trim() ? results.length ? results.length + (results.length === 1 ? ' result' : ' results') : 'No matching results' : 'Quick actions and workspace pages'}
       </p>
       {results.slice(0, limit).map(({ id, title, detail, group, destination, icon: Icon }) => (
         <button key={id} type="button" data-search-result onClick={() => select(destination)}

@@ -1,7 +1,9 @@
+import { notifyUpcoming } from '@/services/workspaceNotifications';
 import { isReviewUseCase } from '@/services/workspaceModes';
 import { getWorkspacePages } from './workspacePages';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { WorkspaceLoading } from '@/components/auth/WorkspaceLoading';
+import { Button } from '@/components/ui/Primitives';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { MobileNavigation } from './MobileNavigation';
@@ -35,12 +37,20 @@ const UserGuideView = lazy(async () => ({
 }));
 
 export function SchedulerShell() {
-  const { activeStudent, activeView, setActiveView, plannerModes, hasAcademicTracking, useCase, isViewAvailable } = useScheduler();
+  const { activeStudent, activeView, setActiveView, plannerModes, hasAcademicTracking, useCase, isViewAvailable, undoNotice, dismissUndo, db, today, workspaceGeneration } = useScheduler();
+  useEffect(() => {
+    if (!db.settings.browserNotifications) return;
+    const remind = () => void notifyUpcoming(db.tests, today);
+    remind();
+    window.addEventListener('focus', remind);
+    return () => window.removeEventListener('focus', remind);
+  }, [db.settings.browserNotifications, db.tests, today]);
   const contentScroll = useRef<HTMLDivElement>(null);
   const mainContent = useRef<HTMLElement>(null);
   const previousView = useRef(activeView);
   const lastWorkspaceView = useRef(activeView);
   const settingsOpen = activeView === 'settings';
+  const [focusLockActive, setFocusLockActive] = useState(false);
   const [changesOpen, setChangesOpen] = useState(false);
   const [weeklyPlannerOpen, setWeeklyPlannerOpen] = useState(false);
   const [sessionRequest, setSessionRequest] = useState<SessionRequest | null>(null);
@@ -102,6 +112,19 @@ export function SchedulerShell() {
     );
     return () => transition?.cancel();
   }, [activeView, settingsOpen]);
+  useEffect(() => {
+    if (!undoNotice || focusLockActive) return;
+    const undoFromKeyboard = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : undefined;
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.shiftKey || event.altKey
+        || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z'
+        || target?.closest('input, textarea, select, [contenteditable="true"]') || document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      undoNotice.undo();
+    };
+    window.addEventListener('keydown', undoFromKeyboard);
+    return () => window.removeEventListener('keydown', undoFromKeyboard);
+  }, [undoNotice, focusLockActive]);
   const pageTitle = getWorkspacePages(useCase, plannerModes, hasAcademicTracking, activeStudent.hiddenWorkspaceViews).find(({ id }) => id === activeView)?.label;
   useEffect(() => {
     if (pageTitle) document.title = `${pageTitle} | Scheduler`;
@@ -112,10 +135,10 @@ export function SchedulerShell() {
   return (
     <SearchNavigationContext.Provider value={{ request: searchRequest, complete: completeSearchRequest }}>
       <div className="mobile-app flex h-dvh overflow-hidden bg-[#FEFAE0] text-[#2B2D26] dark:bg-bg-main dark:text-text-primary">
-        {!settingsOpen && <Sidebar />}
+        {!settingsOpen && !focusLockActive && <Sidebar />}
 
         <div className="flex flex-1 flex-col min-w-0 h-full overflow-hidden">
-          {!settingsOpen && <TopBar changesOpen={changesOpen} onOpenChanges={openChanges}
+          {!focusLockActive && <TopBar changesOpen={changesOpen} onOpenChanges={openChanges}
             onOpenWeeklyPlanner={openWeeklyPlanner} onSearchNavigate={openDestination} />}
 
           <div ref={contentScroll} className="min-h-0 flex-1 overflow-y-auto">
@@ -143,7 +166,7 @@ export function SchedulerShell() {
               {activeView === 'timetable' && <Suspense fallback={<p role="status">Opening Timetable Studio…</p>}>
                 <TimetableView key={activeStudent.id + useCase} />
               </Suspense>}
-              <FocusTimerView key={`focus:${activeStudent.id}`} visible={activeView === 'focus'} />
+              <FocusTimerView key={`focus:${activeStudent.id}:${workspaceGeneration}`} visible={activeView === 'focus'} onFocusLockChange={setFocusLockActive} />
               {activeView === 'attendance' && <AttendanceView key={`attendance:${activeStudent.id}`} />}
               {activeView === 'tests' && (isReviewUseCase(useCase)
                 ? <ReviewTrackerView key={activeStudent.id} /> : <TestTrackerView key={activeStudent.id} />)}
@@ -159,8 +182,16 @@ export function SchedulerShell() {
               )}
             </main>
           </div>
-          {!settingsOpen && <MobileNavigation onOpenChanges={openChanges} />}
+          {!settingsOpen && !focusLockActive && <MobileNavigation onOpenChanges={openChanges} />}
         </div>
+
+        <div className="sr-only" role="status">{undoNotice?.message}</div>
+        {undoNotice && <div className="fixed inset-x-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-40 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-xl border border-border-subtle bg-bg-card px-3 py-1.5 shadow-xl lg:bottom-6">
+          <span aria-hidden="true" className="min-w-0 text-sm font-semibold">{undoNotice.message}</span>
+          <Button size="sm" variant="outline" aria-keyshortcuts="Control+Z Meta+Z" onClick={() => { undoNotice.undo(); mainContent.current?.focus({ preventScroll: true }); }}>Undo</Button>
+          <Button size="sm" variant="ghost" aria-label="Dismiss notification"
+            onClick={() => { dismissUndo(); mainContent.current?.focus({ preventScroll: true }); }}>×</Button>
+        </div>}
 
         {changesOpen && <Suspense fallback={<p role="status" className="sr-only">Opening App Changes Log…</p>}>
           <AppChangesLog onClose={() => setChangesOpen(false)} />

@@ -47,6 +47,28 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       activeUser.current = next?.user.id;
       setSession(next);
     };
+    if (!navigator.onLine) {
+      // Open an already cached workspace without asking the SDK to refresh a token offline.
+      let cached: Session | null = null;
+      try {
+        const saved = authStorageKey && JSON.parse(localStorage.getItem(authStorageKey) ?? 'null') as Session | null;
+        if (saved && saved.user?.id && saved.access_token && saved.refresh_token
+          && localStorage.getItem(`scheduler_workspace_cache_v1:${saved.user.id}`)) cached = saved;
+      } catch { /* There is no usable workspace cache. */ }
+      if (cached) receiveSession(cached);
+      else setSession(null);
+      const reconnect = () => setAuthAttempt((attempt) => attempt + 1);
+      const onStorage = (event: StorageEvent) => {
+        if (event.key === authStorageKey && !event.newValue) receiveSession(null);
+      };
+      window.addEventListener('online', reconnect);
+      window.addEventListener('storage', onStorage);
+      return () => {
+        active = false;
+        window.removeEventListener('online', reconnect);
+        window.removeEventListener('storage', onStorage);
+      };
+    }
     const timer = window.setTimeout(() => {
       if (!authEventReceived) setAuthError('Sign-in took too long. Check your connection and try again.');
     }, connectionTimeoutMs);
@@ -59,6 +81,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     const finish = (next: Session | null, message?: string) => {
       if (!active || authEventReceived) return;
       window.clearTimeout(timer);
+      if (!navigator.onLine && !next && activeUser.current) return;
       if (message) setAuthError(message);
       else receiveSession(next);
     };

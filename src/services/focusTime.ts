@@ -20,6 +20,13 @@ export function sessionSeconds(session: FocusSession) {
   return session.durationSeconds ?? Math.round(session.durationMinutes * 60);
 }
 
+/**
+ * Returns credited focus seconds for totals and KPIs (interrupted sessions earn no credit).
+ */
+export function creditedSessionSeconds(session: FocusSession) {
+  return session.interrupted ? 0 : sessionSeconds(session);
+}
+
 export function splitDuration(seconds: number) {
   return { hours: Math.floor(seconds / 3600), minutes: Math.floor(seconds / 60) % 60, seconds: seconds % 60 };
 }
@@ -31,4 +38,14 @@ export function formatDuration(total: number) {
 export function formatElapsed(total: number) {
   const { hours, minutes, seconds } = splitDuration(total);
   return [hours && `${hours} hr`, minutes && `${minutes} min`, seconds && `${seconds} sec`].filter(Boolean).join(' ') || '0 min';
+}
+
+export function pomodoroPreferences(settings: AppSettings) {
+  const integer = (value: number | undefined, fallback: number, maximum: number) =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= maximum ? value : fallback;
+  return {
+    shortBreakMinutes: integer(settings.shortBreakMinutes, 5, 60),
+    longBreakMinutes: integer(settings.longBreakMinutes, 15, 120),
+    sessionsPerLongBreak: integer(settings.sessionsPerLongBreak, 4, 12),
+  };
 }

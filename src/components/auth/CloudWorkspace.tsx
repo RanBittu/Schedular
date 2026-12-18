@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Card } from '@/components/ui/Primitives';
 import { CreateProfileForm } from '@/components/profile/CreateProfileForm';
 import { isAvatarDataUrl, saveAvatarPhoto } from '@/services/avatars';
@@ -21,22 +21,33 @@ export function CloudWorkspace({ children }: { children: ReactNode }) {
 
 function LocalWorkspace({ children }: { children: ReactNode }) {
   const { theme, restoreWorkspaceTheme } = useTheme();
-  const [db, setLocal] = useState(loadLocalDatabase);
+  const [db, setLocalState] = useState(loadLocalDatabase);
+  const current = useRef(db);
   useEffect(() => restoreWorkspaceTheme(db?.theme), [db?.theme, restoreWorkspaceTheme]);
-  const setDb = useCallback((update: (previous: SchedulerDatabase) => SchedulerDatabase) => {
-    setLocal((previous) => previous ? update(previous) : previous);
+  const setLocal = useCallback((next: SchedulerDatabase | null) => {
+    current.current = next;
+    saveLocalDatabase(next);
+    setLocalState(next);
   }, []);
-  useEffect(() => {
-    if (db) saveLocalDatabase(db);
-  }, [db]);
+  const setDb = useCallback((update: (previous: SchedulerDatabase) => SchedulerDatabase) => {
+    if (!current.current) return;
+    const next = update(current.current);
+    if (next !== current.current) setLocal(next);
+  }, [setLocal]);
+
+  const replaceDb = (next: SchedulerDatabase) => {
+    if (!saveLocalDatabase(next)) return false;
+    current.current = next;
+    setLocalState(next);
+    return true;
+  };
 
   const resetAllData = () => {
-    saveLocalDatabase(null);
     setLocal(null);
   };
 
   return (
-    <WorkspaceEntry workspace={db && { db, setDb, resetAllData }} setup={(
+    <WorkspaceEntry workspace={db && { db, setDb, replaceDb, resetAllData }} setup={(
       <CreateProfileForm onCreate={(profile) => setLocal(newWorkspace({
         ...profile, id: crypto.randomUUID(), email: '',
       }, theme))} />
@@ -49,7 +60,7 @@ function LocalWorkspace({ children }: { children: ReactNode }) {
 function WorkspaceSession({ children }: { children: ReactNode }) {
   const account = useAccount()!;
   const { theme, restoreWorkspaceTheme } = useTheme();
-  const { db, setDb, loaded, status, connectionError, initialize, retry, syncBeforeSignOut } = useCloudWorkspace(account);
+  const { db, setDb, replaceDb, loaded, status, syncState, connectionError, initialize, retry, syncBeforeSignOut } = useCloudWorkspace(account);
   const user = account.session.user;
   const migrationKey = `scheduler_local_import_v1:${user.id}`;
   const [local] = useState(() => {
@@ -102,7 +113,7 @@ function WorkspaceSession({ children }: { children: ReactNode }) {
   return (
     <WorkspaceSignOutContext.Provider value={syncBeforeSignOut}>
       <WorkspaceEntry
-        workspace={db ? { db, setDb, status: importError || (importing ? 'Importing local planner…' : status), retry, sync: syncBeforeSignOut, importLocalData: local && canImport && !importing ? () => void importData() : undefined } : null}
+        workspace={db ? { db, setDb, replaceDb, status: importError || (importing ? 'Importing local planner…' : status), syncState: importError ? 'error' : importing ? 'saving' : syncState, retry, sync: syncBeforeSignOut, importLocalData: local && canImport && !importing ? () => void importData() : undefined } : null}
         setup={<CreateProfileForm initialName={typeof accountName === 'string' ? accountName : ''}
           onCreate={(profile) => void initialize(newWorkspace({ ...profile, id: user.id, email: user.email ?? '' }, theme))} />}
       >

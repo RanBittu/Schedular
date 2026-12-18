@@ -1,3 +1,6 @@
+import { FocusPreferences } from './FocusPreferences';
+import { useIsMobilePwa } from '@/services/pwaFocusLock';
+import { WorkspaceExports } from './WorkspaceExports';
 import { openSearchSection, useSearchRequest } from '@/components/layout/searchNavigation';
 import { useAutoSave } from '@/hooks/useAutoSave';
 import { useEffect, useRef, useState } from 'react';
@@ -37,6 +40,7 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
   const [query, setQuery] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
   const [mobile, setMobile] = useState(() => window.matchMedia('(width < 1024px)').matches);
+  const isMobilePwa = useIsMobilePwa();
   const destination = useRef<string>();
   const panel = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -57,9 +61,9 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
     { id: 'categories', label: workspaceLabels.categories, icon: Tags, description: `Manage the ${workspaceLabels.categories.toLowerCase()} you use across your workspace.`,
       terms: 'categories subjects projects rename color' },
     { id: 'preferences', label: 'Preferences', icon: SlidersHorizontal, description: 'Set your appearance, focus defaults, and daily habits.',
-      terms: `appearance theme dark light timer duration ringtone task rollover target test score ${mobile ? 'mobile bottom bar navigation shortcuts' : ''} ${useCase === 'study' ? 'cbse class 10 hindi english course cuet competitive exam preset stream subjects' : ''}` },
+      terms: `appearance theme dark light timer duration ringtone pomodoro cycle breaks browser notifications task rollover target test score ${mobile ? 'mobile bottom bar navigation shortcuts' : ''} ${isMobilePwa ? 'focus lock strict regain accountability pwa' : ''} ${useCase === 'study' ? 'cbse class 10 hindi english course cuet competitive exam preset stream subjects' : ''}` },
     { id: 'account', label: 'Account & sync', icon: Cloud, description: 'Review sign-in details and how your data is saved.',
-      terms: 'email cloud sync local import reset delete account sign out' },
+      terms: 'email cloud sync local import reset delete account sign out backup export JSON calendar ics' },
   ] as const;
   const section = sections.find(({ id }) => id === selected) ?? sections[0];
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -191,6 +195,7 @@ function Preferences({ mobile }: { mobile: boolean }) {
         </label>}
       </div>
     </div>
+    <FocusPreferences />
     <label className="settings-row settings-feature">
       <span><strong>Roll unfinished tasks over to today</strong><span className="settings-detail">Keep the original due date when a task moves.</span></span>
       <input type="checkbox" role="switch" aria-label="Roll unfinished tasks over to today" checked={db.settings.todoRollover !== false}
@@ -226,6 +231,7 @@ function AccountSettings() {
   const account = useAccount();
 
   return <div id="account-sync" tabIndex={-1} className="space-y-4">
+    <WorkspaceExports />
     {account ? <>
       <div className="settings-row"><strong>Sign-in email</strong>
         <span className="settings-detail [overflow-wrap:anywhere]">{account.session.user.email || 'No email on file'}</span>

@@ -1,4 +1,4 @@
-import { sessionSeconds } from '@/services/focusTime';
+import { creditedSessionSeconds } from '@/services/focusTime';
 import { subjectKey } from '@/services/subjectCategories';
 import { chapterTitle } from '@/services/syllabus';
 import type { RevisionItem, RevisionLink, RevisionPlan, RevisionRound } from '@/types/revision';
@@ -76,7 +76,7 @@ export function revisionSchedule(plan: RevisionPlan, items: RevisionItem[], toda
 
 export function revisionFocusSeconds(sessions: FocusSession[], link: Partial<RevisionLink> & Pick<RevisionLink, 'planId'>) {
   return sessions.reduce((total, session) => session.revisionLink?.planId === link.planId &&
-    (!link.chapterId || link.chapterId === session.revisionLink.chapterId) ? total + sessionSeconds(session) : total, 0);
+    (!link.chapterId || link.chapterId === session.revisionLink.chapterId) ? total + creditedSessionSeconds(session) : total, 0);
 }
 
 export function mergeRevisionChapters(planId: string, existing: RevisionItem[], incoming: SyllabusChapter[], selectAll: boolean, replace = false) {

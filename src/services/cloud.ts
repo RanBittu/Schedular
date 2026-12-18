@@ -16,7 +16,7 @@ const url = import.meta.env.VITE_SUPABASE_URL?.trim();
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
 export const authStorageKey = url ? `sb-${new URL(url).hostname.split('.')[0]}-auth-token` : undefined;
 export const supabase = url && key ? createClient(url, key, {
-  auth: { flowType: 'pkce', storageKey: authStorageKey },
+  auth: { flowType: 'pkce', storageKey: authStorageKey, skipAutoInitialize: typeof navigator !== 'undefined' && !navigator.onLine },
 }) : undefined;
 
 const tableNames = ['student_profiles', 'planners', 'daily_tasks', 'attendance', 'tests', 'todos', 'focus_sessions', 'revision_plans', 'revision_items'] as const;
@@ -520,7 +520,7 @@ export function importLocalWorkspace(destination: SchedulerDatabase, local: Sche
     attendanceRecords: [...destination.attendanceRecords, ...active.attendanceRecords],
     tests: [...destination.tests, ...active.tests],
     todos: [...(destination.todos ?? []), ...items((local.todos ?? []).filter((entry) => source.has(entry.studentId)))
-      .map((todo) => ({ ...todo, revisionTarget: revisionLink(todo.revisionTarget) }))],
+      .map((todo) => ({ ...todo, seriesId: todo.seriesId ? id(todo.seriesId) : undefined, revisionTarget: revisionLink(todo.revisionTarget) }))],
     focusSessions: [...(destination.focusSessions ?? []), ...items((local.focusSessions ?? []).filter((entry) => source.has(entry.studentId)))
       .map((session) => ({ ...session, revisionLink: revisionLink(session.revisionLink) }))],
     revisionPlans: [...(destination.revisionPlans ?? []), ...items(plans)],

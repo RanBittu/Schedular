@@ -61,11 +61,13 @@ export function loadLocalDatabase(): SchedulerDatabase | null {
   }
 }
 
-export function saveLocalDatabase(db: SchedulerDatabase | null): void {
+export function saveLocalDatabase(db: SchedulerDatabase | null): boolean {
   try {
     if (db) localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...db, settings: workspaceSettings(db.settings) }));
     else localStorage.removeItem(STORAGE_KEY);
+    return true;
   } catch {
     console.warn('Failed to persist Scheduler data to localStorage.');
+    return false;
   }
 }

@@ -1,0 +1,117 @@
+.todo-list {
+  container: todo-list / inline-size;
+}
+
+.todo-task-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas:
+    "title title"
+    "subject priority"
+    "repeat submit";
+}
+
+.todo-task-form[data-custom-repeat] {
+  grid-template-areas:
+    "title title"
+    "subject priority"
+    "repeat repeat"
+    "weekdays weekdays"
+    "submit submit";
+}
+
+.todo-task-title { grid-area: title; }
+.todo-task-subject { grid-area: subject; }
+.todo-task-priority { grid-area: priority; }
+.todo-task-submit { grid-area: submit; }
+
+.todo-task-repeat {
+  display: contents;
+}
+
+.todo-task-repeat > label {
+  grid-area: repeat;
+  min-width: 0;
+}
+
+.todo-task-subject > select,
+.todo-task-repeat > label > select {
+  padding-inline: 0.625rem;
+  text-overflow: ellipsis;
+}
+
+.todo-task-repeat > fieldset {
+  grid-area: weekdays;
+  min-width: 0;
+  padding-top: 0.25rem;
+}
+
+.todo-list-row {
+  grid-template-columns: 2.75rem minmax(0, 1fr);
+  grid-template-areas:
+    "check details"
+    ". actions";
+  column-gap: 0.375rem;
+  padding-block: 0.625rem;
+}
+
+.todo-row-check { grid-area: check; }
+.todo-row-details { grid-area: details; padding-block: 0.375rem; }
+.todo-row-actions { grid-area: actions; }
+
+@container todo-list (width >= 32rem) {
+  .todo-task-form {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.8fr) minmax(0, 1.15fr) max-content;
+    grid-template-areas:
+      "title title title title"
+      "subject priority repeat submit";
+  }
+
+  .todo-task-form[data-custom-repeat] {
+    grid-template-areas:
+      "title title title title"
+      "subject priority repeat submit"
+      "weekdays weekdays weekdays weekdays";
+  }
+}
+
+@container todo-list (width >= 36rem) {
+  .todo-list-row {
+    grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+    grid-template-areas: "check details actions";
+    column-gap: 0.75rem;
+  }
+
+  .todo-row-check { align-self: center; }
+}
+
+@container todo-list (width >= 44rem) {
+  .todo-task-form {
+    grid-template-columns: minmax(0, 2fr) minmax(8rem, 1.15fr) minmax(6rem, 0.8fr) minmax(9rem, 1fr) max-content;
+    grid-template-areas: "title subject priority repeat submit";
+  }
+
+  .todo-task-form[data-custom-repeat] {
+    grid-template-areas:
+      "title subject priority repeat submit"
+      "weekdays weekdays weekdays weekdays weekdays";
+  }
+}
+
+@container todo-list (width < 32rem) {
+  .todo-task-form:has(.todo-task-subject input) {
+    grid-template-areas:
+      "title title"
+      "subject subject"
+      "priority repeat"
+      "submit submit";
+  }
+
+  .todo-task-form[data-custom-repeat]:has(.todo-task-subject input) {
+    grid-template-areas:
+      "title title"
+      "subject subject"
+      "priority repeat"
+      "weekdays weekdays"
+      "submit submit";
+  }
+}

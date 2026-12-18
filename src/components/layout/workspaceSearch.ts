@@ -1,3 +1,4 @@
+import { visibleTodos } from '@/services/recurringTodos';
 import { Archive, History, Moon, Sun, UserCog, UserPlus, UserRound, type LucideIcon } from 'lucide-react';
 import type { useScheduler } from '@/store/SchedulerContext';
 import { formatElapsed, sessionSeconds } from '@/services/focusTime';
@@ -9,7 +10,7 @@ import type { ActiveView } from '@/types/scheduler';
 import { getWorkspacePages } from './workspacePages';
 import type { SearchRequest } from './searchNavigation';
 
-type SearchCommand = 'changes' | 'theme' | 'add-profile' | 'edit-profile' | 'planner-management' | 'archive' | 'weekly' | 'switch-profile';
+type SearchCommand = 'quick-task' | 'quick-session' | 'quick-timer' | 'changes' | 'theme' | 'add-profile' | 'edit-profile' | 'planner-management' | 'archive' | 'weekly' | 'switch-profile';
 export type SearchResult = {
   id: string;
   title: string;
@@ -23,7 +24,7 @@ export type SearchResult = {
 type SearchWorkspace = Pick<ReturnType<typeof useScheduler>,
   'db' | 'activeStudent' | 'useCase' | 'plannerModes' | 'hasAcademicTracking' | 'workspaceLabels'
   | 'studentStudyDays' | 'studentTests' | 'studentAttendance' | 'studentFocusSessions' | 'categories'
-  | 'isolated' | 'importLocalData'>;
+  | 'isolated' | 'importLocalData' | 'today'>;
 
 const pageKeywords: Record<ActiveView, string> = {
   dashboard: 'home overview progress calendar upcoming catch up',
@@ -43,7 +44,7 @@ const dateKeywords = (date: string) => [date, getDayName(date), formatDisplayDat
 export function buildWorkspaceSearch(workspace: SearchWorkspace, isDark: boolean, signedIn: boolean) {
   const {
     db, activeStudent, useCase, plannerModes, hasAcademicTracking, workspaceLabels: labels,
-    studentStudyDays, studentTests, studentAttendance, studentFocusSessions, categories, isolated, importLocalData,
+    studentStudyDays, studentTests, studentAttendance, studentFocusSessions, categories, isolated, importLocalData, today,
   } = workspace;
   const pages = getWorkspacePages(useCase, plannerModes, hasAcademicTracking, activeStudent.hiddenWorkspaceViews);
   const pageMap = new Map(pages.map((page) => [page.id, page]));
@@ -81,10 +82,16 @@ export function buildWorkspaceSearch(workspace: SearchWorkspace, isDark: boolean
       profile.id === activeStudent.id ? 'Active profile' : workspaceModes[getUseCase(profile.useCase)].short, profile.id);
   }
 
-  add('planner', 'add', useCase === 'study' ? 'Add Study Day' : 'Add Session', 'Menu', { view: 'planner', kind: 'add' },
-    undefined, 'new session schedule add lesson');
+  const quickActions = [
+    { view: 'todos', command: 'quick-task', title: 'Add task', keywords: 'new to do todo quick add' },
+    { view: 'planner', command: 'quick-session', title: 'Add session', keywords: 'new study day lesson schedule quick add' },
+    { view: 'focus', command: 'quick-timer', title: 'Open Focus Timer', keywords: 'timer focus pomodoro stopwatch' },
+  ] as const;
+  for (const action of [...quickActions].reverse()) {
+    const page = pageMap.get(action.view);
+    if (page) results.unshift({ ...action, id: action.command, group: 'Quick action', icon: page.icon, destination: { command: action.command } });
+  }
   if (plannerPage) section('dashboard', 'dashboard-calendar', 'Weekly calendar', 'week schedule add session');
-  add('todos', 'add', 'Add task', 'Menu', { view: 'todos', kind: 'add' }, undefined, 'new to do todo');
   section('focus', 'focus-setup', 'Session setup', 'timer stopwatch focus duration');
   add('focus', 'log', 'Study Log', 'Menu', { view: 'focus', kind: 'log' }, undefined, 'focus history logged sessions');
   section('attendance', 'attendance-check-in', useCase === 'study' ? 'Mark Today Present' : 'Check in Today', 'attendance clock in');
@@ -107,8 +114,9 @@ export function buildWorkspaceSearch(workspace: SearchWorkspace, isDark: boolean
   section('settings', 'workspace-profile', 'Workspace & profile', 'workspace type account profile class exam');
   section('settings', 'workspace-categories', 'Manage ' + labels.categories.toLowerCase(), 'subjects projects categories add edit color');
   section('settings', 'workspace-features', 'Workspace features', 'enable disable hide tools daily planner to do timetable syllabus focus timer attendance tests');
-  section('settings', 'planner-preferences', 'Preferences', 'appearance theme dark light default focus duration ringtone task rollover target test score');
+  section('settings', 'planner-preferences', 'Preferences', 'appearance theme dark light default focus duration ringtone task rollover target test score pomodoro cycle breaks browser notifications');
   section('settings', 'account-sync', 'Account & sync', 'cloud status');
+  section('settings', 'account-exports', 'Backups & exports', 'export import workspace JSON backup calendar ics');
   if (signedIn) section('settings', 'account-sync-now', 'Sync now', 'retry cloud sync');
   if (signedIn || isolated) section('settings', 'account-sign-out', 'Sign out', 'log out exit');
   if (signedIn) section('settings', 'account-deletion', 'Delete Account', 'danger zone permanently remove');
@@ -158,7 +166,7 @@ export function buildWorkspaceSearch(workspace: SearchWorkspace, isDark: boolean
       [day.subject, formatDisplayDate(day.date)].filter(Boolean).join(' · '),
       [dateKeywords(day.date), day.notes, day.status, day.timetable?.start, day.timetable?.end].join(' '));
   }
-  if (pageMap.has('todos')) for (const task of db.todos ?? []) {
+  if (pageMap.has('todos')) for (const task of visibleTodos(db.todos ?? [], today, today)) {
     if (task.studentId !== activeStudent.id) continue;
     add('todos', 'task:' + task.id, task.title, 'To-do',
       { view: 'todos', kind: 'record', id: task.id, date: task.date },
@@ -182,9 +190,10 @@ export function buildWorkspaceSearch(workspace: SearchWorkspace, isDark: boolean
   for (const session of [...studentFocusSessions].reverse()) {
     const date = toIsoDate(new Date(session.completedAt));
     const modeLabel = session.mode === 'stopwatch' ? 'Stopwatch' : 'Timer';
+    const lockLabel = session.interrupted ? 'Interrupted' : session.focusLockMode === 'strict' ? 'Strict Lock' : session.focusLockMode === 'accountability' ? 'Focus Lock' : '';
     add('focus', 'session:' + session.id, session.subject || 'Uncategorized', 'Focus session',
       { view: 'focus', kind: 'log', id: session.id },
-      [modeLabel, formatElapsed(sessionSeconds(session)), formatDisplayDate(date)].join(' · '), dateKeywords(date));
+      [modeLabel, lockLabel, formatElapsed(sessionSeconds(session)), formatDisplayDate(date)].filter(Boolean).join(' · '), dateKeywords(date));
   }
   for (const category of categories) {
     add('settings', 'category:' + category.id, category.name, labels.category,
@@ -199,7 +208,7 @@ const normalize = (value: string) => value.toLowerCase().normalize('NFKD')
 
 export function searchWorkspace(results: SearchResult[], query: string) {
   const phrase = normalize(query);
-  if (!phrase) return query.trim() ? [] : results.filter(({ group }) => group === 'Page');
+  if (!phrase) return query.trim() ? [] : results.filter(({ group }) => group === 'Quick action' || group === 'Page');
   const words = phrase.split(' ');
   return results.flatMap((result) => {
     const title = normalize(result.title);

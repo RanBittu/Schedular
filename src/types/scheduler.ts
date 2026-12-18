@@ -151,9 +151,17 @@ export interface AppSettings {
   focusRingtoneSeconds?: number;
   deepWorkMinutes: number;
   todoRollover?: boolean;
+  pomodoroCycle?: boolean;
+  shortBreakMinutes?: number;
+  longBreakMinutes?: number;
+  sessionsPerLongBreak?: number;
+  browserNotifications?: boolean;
+  focusLockDefaultEnabled?: boolean;
+  focusLockDefaultMode?: FocusLockMode;
 }
 
 export type FocusMode = 'timer' | 'stopwatch';
+export type FocusLockMode = 'accountability' | 'strict';
 
 export interface FocusSession {
   mode?: FocusMode;
@@ -165,6 +173,12 @@ export interface FocusSession {
   durationMinutes: number;
   durationSeconds?: number;
   completedAt: string;
+  note?: string;
+  focusLockMode?: FocusLockMode;
+  avoidedDistractions?: string[];
+  distractionCount?: number;
+  awaySeconds?: number;
+  interrupted?: boolean;
 }
 
 export interface SchedulerDatabase {
@@ -185,7 +199,14 @@ export interface SchedulerDatabase {
 export type PlannerMode = 'planner' | 'todos';
 export type TodoPriority = 'High' | 'Medium' | 'Low';
 
+export type TodoRecurrence =
+  | { kind: 'daily' | 'weekdays' | 'weekly' }
+  | { kind: 'custom'; weekdays: number[] };
+
 export interface TodoItem {
+  recurrence?: TodoRecurrence;
+  seriesId?: string;
+  skipped?: boolean;
   syllabusLink?: SyllabusLink;
   revisionTarget?: RevisionLink;
   id: string;

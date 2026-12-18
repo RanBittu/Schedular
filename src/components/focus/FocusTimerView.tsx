@@ -1,15 +1,21 @@
+import { notifyWorkspace } from '@/services/workspaceNotifications';
+import { useFocusWakeLock } from './useFocusWakeLock';
+import { FocusSessionFollowUp } from './FocusSessionFollowUp';
+import { FocusLockSetup } from './FocusLockSetup';
+import { FocusLockOverlay } from './FocusLockOverlay';
 import { chapterTitle } from '@/services/syllabus';
 import { openSearchSection, useSearchRequest } from '@/components/layout/searchNavigation';
 import { SectionHeading } from '@/components/ui/SectionHeading';
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { BookOpen, ChevronRight, Pause, Play, RotateCcw, SlidersHorizontal, TimerReset } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { AlertTriangle, BookOpen, ChevronRight, Pause, Play, RotateCcw, SlidersHorizontal, TimerReset } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Button, Card, Modal, Select } from '@/components/ui/Primitives';
 
-import { focusDuration, focusRingtoneDuration, formatDuration, formatElapsed, sessionSeconds } from '@/services/focusTime';
+import { creditedSessionSeconds, focusDuration, focusRingtoneDuration, formatDuration, formatElapsed, pomodoroPreferences } from '@/services/focusTime';
+import { buildFocusLockNudge, STRICT_GRACE_SECONDS, useIsMobilePwa } from '@/services/pwaFocusLock';
 import { revisionTree } from '@/services/revision';
 import type { RevisionLink } from '@/types/revision';
-import type { FocusMode } from '@/types/scheduler';
+import type { FocusLockMode, FocusMode } from '@/types/scheduler';
 import { DurationFields } from './DurationFields';
 import { FocusLog } from './FocusLog';
 
@@ -32,15 +38,57 @@ function playCompletionRingtone(audio: AudioContext, seconds: number) {
   tone.stop(start + seconds);
 }
 
-export function FocusTimerView({ visible }: { visible: boolean }) {
+type Cycle = ReturnType<typeof pomodoroPreferences> & {
+  phase: 'work' | 'short' | 'long';
+  workDuration: number;
+  completedWork: number;
+  waitingForWork?: boolean;
+};
+
+function completedWorkLabel(cycle: Cycle) {
+  return (cycle.completedWork + 1) % cycle.sessionsPerLongBreak === 0
+    ? 'Your long break has started.' : 'Your short break has started.';
+}
+
+function pushFocusLockGuard() {
+  const history = window.history;
+  if (history.state?.focusLockGuard) return;
+  try {
+    history.pushState({ ...history.state, focusLockGuard: true }, '');
+  } catch {
+    // The lock screen still works if the browser restricts history changes.
+  }
+}
+
+export function FocusTimerView({ visible, onFocusLockChange }: { visible: boolean; onFocusLockChange?: (locked: boolean) => void }) {
   const { studentStudyDays, today, studentFocusSessions, db, subjectOptions, workspaceLabels, updateSettings, recordFocusSession, syllabus, revisionPlans, revisionItems, focusRequest, clearFocusRequest } = useScheduler();
+  const isMobilePwa = useIsMobilePwa();
   const defaultSeconds = focusDuration(db.settings);
   const ringtoneSeconds = focusRingtoneDuration(db.settings);
+  const defaultLockEnabled = Boolean(db.settings.focusLockDefaultEnabled);
+  const defaultLockMode: FocusLockMode = db.settings.focusLockDefaultMode === 'strict' ? 'strict' : 'accountability';
   const todaySubject = studentStudyDays.find((item) => item.date === today && subjectOptions.includes(item.subject))?.subject;
   const suggestedSubject = todaySubject ?? subjectOptions[0] ?? '';
   const [inputSeconds, setInputSeconds] = useState(defaultSeconds);
   const [duration, setDuration] = useState(defaultSeconds);
+  const [cycle, setCycle] = useState<Cycle>();
+  const onBreak = Boolean(cycle && cycle.phase !== 'work');
+  const [followUps, setFollowUps] = useState<string[]>([]);
+  const followUp = followUps.length ? studentFocusSessions.find(({ id }) => id === followUps[0]) : undefined;
+  useEffect(() => {
+    if (followUps.length && !followUp) setFollowUps((items) => items.slice(1));
+  }, [followUp, followUps.length]);
   const [mode, setMode] = useState<FocusMode>('timer');
+  const [lockEnabled, setLockEnabled] = useState(defaultLockEnabled);
+  const [lockMode, setLockMode] = useState<FocusLockMode>(defaultLockMode);
+  const [avoidedDistractions, setAvoidedDistractions] = useState<string[]>([]);
+  const [sessionLockMode, setSessionLockMode] = useState<FocusLockMode>();
+  const [sessionDistractions, setSessionDistractions] = useState<string[]>([]);
+  const [distractionCount, setDistractionCount] = useState(0);
+  const [awaySeconds, setAwaySeconds] = useState(0);
+  const [lockWarning, setLockWarning] = useState<string>();
+  const [giveUpOpen, setGiveUpOpen] = useState(false);
+  const [interruptedSummary, setInterruptedSummary] = useState<{ title: string; detail: string }>();
   const [startedAt, setStartedAt] = useState<number>();
   const [pausedMs, setPausedMs] = useState(0);
   const [clock, setClock] = useState(0);
@@ -71,6 +119,7 @@ export function FocusTimerView({ visible }: { visible: boolean }) {
   const [sessionChapter, setSessionChapter] = useState<string>();
   const [sessionRevision, setSessionRevision] = useState<RevisionLink>();
   const running = startedAt !== undefined;
+  useFocusWakeLock(running);
   const [sessionSubject, setSessionSubject] = useState<string>();
   const focusSubjects = [...new Set([...subjectOptions, focusSubject, sessionSubject ?? ''].filter(Boolean))];
   useLayoutEffect(() => {
@@ -88,8 +137,36 @@ export function FocusTimerView({ visible }: { visible: boolean }) {
   const elapsedMs = pausedMs + (startedAt === undefined ? 0 : Math.max(0, clock - startedAt));
   const countingDown = mode === 'timer';
   const elapsed = Math.min(Math.floor(elapsedMs / 1000), countingDown ? duration : Infinity);
+  // Fullscreen can temporarily replace the standalone display mode. Eligibility is captured at Start.
+  const lockSessionActive = Boolean(sessionLockMode && !onBreak && !cycle?.waitingForWork);
   const audioRef = useRef<AudioContext>();
   const completedStart = useRef<number>();
+  const leftAtRef = useRef<number | null>(null);
+  const lockStats = useRef({ distractionCount: 0, awaySeconds: 0 });
+  const fullscreenRequest = useRef<Promise<void>>();
+
+  useLayoutEffect(() => {
+    onFocusLockChange?.(lockSessionActive);
+    return () => onFocusLockChange?.(false);
+  }, [lockSessionActive, onFocusLockChange]);
+
+  const exitLockFullscreen = useCallback(() => {
+    const request = fullscreenRequest.current;
+    fullscreenRequest.current = undefined;
+    void request?.then(() => {
+      if (!fullscreenRequest.current && document.fullscreenElement === document.documentElement) {
+        return document.exitFullscreen?.();
+      }
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => () => exitLockFullscreen(), [exitLockFullscreen]);
+
+  useEffect(() => {
+    if (sessionSubject !== undefined) return;
+    setLockEnabled(defaultLockEnabled);
+    setLockMode(defaultLockMode);
+  }, [defaultLockEnabled, defaultLockMode, sessionSubject]);
 
   useEffect(() => () => {
     const audio = audioRef.current;
@@ -120,22 +197,203 @@ export function FocusTimerView({ visible }: { visible: boolean }) {
     return () => { window.clearInterval(interval); document.removeEventListener('visibilitychange', tick); };
   }, [startedAt]);
 
-  const finishTimer = () => {
-    if (startedAt === undefined || completedStart.current === startedAt) return;
-    completedStart.current = startedAt;
+  const clearLockSessionState = useCallback(() => {
+    leftAtRef.current = null;
+    setCycle(undefined);
     setStartedAt(undefined);
     setPausedMs(0);
     setSessionSubject(undefined);
+    setSessionChapter(undefined);
     setSessionRevision(undefined);
+    setSessionLockMode(undefined);
+    setSessionDistractions([]);
+    lockStats.current = { distractionCount: 0, awaySeconds: 0 };
+    setDistractionCount(0);
+    setAwaySeconds(0);
+    setLockWarning(undefined);
+    setGiveUpOpen(false);
     setShowZero(false);
-    setSessions((count) => count + 1);
-    recordFocusSession(sessionSubject ?? '', duration, 'timer', sessionChapter, sessionRevision);
+    exitLockFullscreen();
+  }, [exitLockFullscreen]);
+
+  const logSessionTime = (seconds: number, lockMetadata?: {
+    focusLockMode?: FocusLockMode;
+    avoidedDistractions?: string[];
+    distractionCount?: number;
+    awaySeconds?: number;
+    interrupted?: boolean;
+    note?: string;
+  }) => {
+    const id = recordFocusSession(sessionSubject ?? '', seconds, mode, sessionChapter, sessionRevision, lockMetadata);
+    if (!id) return;
+    if (!lockMetadata?.interrupted) {
+      setSessions((count) => count + 1);
+      if (sessionChapter || sessionRevision) setFollowUps((items) => [...items, id]);
+    }
+  };
+
+  const finishTimer = () => {
+    if (startedAt === undefined || completedStart.current === startedAt) return;
+    completedStart.current = startedAt;
+    setPausedMs(0);
+    setShowZero(false);
+    const activeLock = sessionLockMode;
+    const lockedStats = activeLock ? {
+      focusLockMode: activeLock,
+      avoidedDistractions: sessionDistractions,
+      ...lockStats.current,
+    } : undefined;
+    if (!onBreak) logSessionTime(duration, lockedStats);
+
+    if (cycle) {
+      const completedWork = cycle.completedWork + (onBreak ? 0 : 1);
+      const phase = onBreak ? 'work' : completedWork % cycle.sessionsPerLongBreak === 0 ? 'long' : 'short';
+      const waitingForWork = phase === 'work' && !!activeLock;
+      setCycle({ ...cycle, completedWork, phase, waitingForWork });
+      setDuration(phase === 'work' ? cycle.workDuration : (phase === 'short' ? cycle.shortBreakMinutes : cycle.longBreakMinutes) * 60);
+      lockStats.current = { distractionCount: 0, awaySeconds: 0 };
+      setDistractionCount(0);
+      setAwaySeconds(0);
+      setLockWarning(undefined);
+      setGiveUpOpen(false);
+      if (phase !== 'work') exitLockFullscreen();
+      const now = Date.now();
+      setClock(now);
+      setStartedAt(waitingForWork ? undefined : now);
+    } else {
+      clearLockSessionState();
+    }
+
     if (audioRef.current?.state === 'running') playCompletionRingtone(audioRef.current, ringtoneSeconds);
+    if (db.settings.browserNotifications) {
+      const title = onBreak ? 'Break complete' : 'Focus session complete';
+      const body = !cycle ? undefined : onBreak ? (activeLock ? 'Press Start in Timer to begin your next locked session.' : 'The next work session has started.')
+        : completedWorkLabel(cycle);
+      void notifyWorkspace(title, { body, tag: 'scheduler-focus-completion' });
+    }
   };
 
   useEffect(() => {
-    if (countingDown && running && elapsed >= duration) finishTimer();
+    if (countingDown && running && elapsed >= duration && !(lockSessionActive && leftAtRef.current !== null)) {
+      finishTimer();
+    }
   });
+
+  // Back-gesture / accidental exit guard while locked.
+  useLayoutEffect(() => {
+    if (!lockSessionActive) return;
+    const onPopState = () => {
+      pushFocusLockGuard();
+      setLockWarning('Hold the Give Up button for 3 seconds to end Focus Lock.');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if (window.history.state?.focusLockGuard) {
+        try {
+          window.history.back();
+        } catch {
+          // Ignore environments that restrict history navigation.
+        }
+      }
+    };
+  }, [lockSessionActive]);
+
+  // App-switch / backgrounding detection while Focus Lock is actively running.
+  useLayoutEffect(() => {
+    if (!lockSessionActive || startedAt === undefined || !sessionLockMode) return;
+
+    const finishAway = (leftAt: number, now: number) => {
+      leftAtRef.current = null;
+      const awayMs = Math.max(0, now - leftAt);
+      const exceedsGrace = awayMs > STRICT_GRACE_SECONDS * 1000;
+      const awayDelta = Math.ceil(awayMs / 1000);
+      const stats = {
+        distractionCount: lockStats.current.distractionCount + 1,
+        awaySeconds: lockStats.current.awaySeconds + awayDelta,
+      };
+      lockStats.current = stats;
+      if (sessionLockMode !== 'strict' || !exceedsGrace) {
+        setDistractionCount(stats.distractionCount);
+        setAwaySeconds(stats.awaySeconds);
+        setLockWarning(`You left for ${awayDelta}s. Stay locked in.`);
+        return;
+      }
+
+      completedStart.current = startedAt;
+      const elapsedBeforeLeave = pausedMs + Math.max(0, leftAt - startedAt);
+      const loggedSeconds = Math.min(duration, Math.floor(elapsedBeforeLeave / 1000));
+      recordFocusSession(sessionSubject ?? '', loggedSeconds, mode, sessionChapter, sessionRevision, {
+        focusLockMode: sessionLockMode,
+        avoidedDistractions: sessionDistractions,
+        ...stats,
+        interrupted: true,
+      });
+      clearLockSessionState();
+      setInterruptedSummary({
+        title: `Session broken (left app for ${awayDelta}s)`,
+        detail: `Strict Regain allows up to ${STRICT_GRACE_SECONDS}s away. Logged ${formatDuration(loggedSeconds)} as Interrupted with no completion credit.`,
+      });
+    };
+
+    const markLeft = () => {
+      const now = Date.now();
+      if (leftAtRef.current !== null || completedStart.current === startedAt) return;
+      if (pausedMs + Math.max(0, now - startedAt) >= duration * 1000) return;
+      leftAtRef.current = now;
+      void notifyWorkspace('Focus Lock active', {
+        body: buildFocusLockNudge(sessionDistractions, sessionLockMode),
+        tag: 'scheduler-focus-lock-nudge',
+      });
+    };
+
+    const markReturned = () => {
+      const leftAt = leftAtRef.current;
+      if (leftAt === null || document.visibilityState !== 'visible') return;
+      finishAway(leftAt, Date.now());
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') markLeft();
+      else if (document.visibilityState === 'visible') markReturned();
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('blur', markLeft);
+    window.addEventListener('pagehide', markLeft);
+    window.addEventListener('focus', markReturned);
+    window.addEventListener('pageshow', markReturned);
+
+    // If window stays visible but unfocused (e.g., split-screen or desktop emulation) in strict mode, enforce grace timeout.
+    const graceCheck = window.setInterval(() => {
+      const leftAt = leftAtRef.current;
+      if (leftAt === null || sessionLockMode !== 'strict' || document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - leftAt > STRICT_GRACE_SECONDS * 1000) finishAway(leftAt, now);
+    }, 500);
+
+    return () => {
+      window.clearInterval(graceCheck);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('blur', markLeft);
+      window.removeEventListener('pagehide', markLeft);
+      window.removeEventListener('focus', markReturned);
+      window.removeEventListener('pageshow', markReturned);
+    };
+  }, [
+    lockSessionActive,
+    startedAt,
+    pausedMs,
+    duration,
+    mode,
+    sessionSubject,
+    sessionChapter,
+    sessionRevision,
+    sessionLockMode,
+    sessionDistractions,
+    recordFocusSession,
+    clearLockSessionState,
+  ]);
 
   const startOrPause = () => {
     const now = Date.now();
@@ -146,14 +404,41 @@ export function FocusTimerView({ visible }: { visible: boolean }) {
         return;
       }
       setPausedMs(total);
+      leftAtRef.current = null;
       setStartedAt(undefined);
       return;
     }
     if (countingDown) prepareAudio();
+    const shouldLock = isMobilePwa && countingDown && lockEnabled && sessionSubject === undefined;
     if (sessionSubject === undefined) {
+      setInterruptedSummary(undefined);
+      if (countingDown && db.settings.pomodoroCycle) {
+        setCycle({ ...pomodoroPreferences(db.settings), phase: 'work', workDuration: duration, completedWork: 0 });
+      }
       setSessionSubject(focusSubject);
       setSessionChapter(activePlan ? undefined : selectedChapter?.id);
       setSessionRevision(activePlan && revisionChapter ? { planId: activePlan.id, chapterId: revisionChapter.id } : undefined);
+      if (shouldLock) {
+        setSessionLockMode(lockMode);
+        setSessionDistractions(avoidedDistractions);
+        setDistractionCount(0);
+        setAwaySeconds(0);
+        setLockWarning(undefined);
+      } else {
+        setSessionLockMode(undefined);
+        setSessionDistractions([]);
+      }
+    }
+    if (cycle?.waitingForWork) setCycle({ ...cycle, waitingForWork: false });
+    if (shouldLock || (sessionLockMode && !onBreak)) {
+      pushFocusLockGuard();
+      if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        const request = document.documentElement.requestFullscreen();
+        fullscreenRequest.current = request;
+        void request.catch(() => {
+          if (fullscreenRequest.current === request) fullscreenRequest.current = undefined;
+        });
+      }
     }
     setShowZero(false);
     setClock(now);
@@ -161,16 +446,31 @@ export function FocusTimerView({ visible }: { visible: boolean }) {
   };
 
   const reset = (save: boolean) => {
-    if (save && elapsed > 0) {
-      recordFocusSession(sessionSubject ?? '', elapsed, mode, sessionChapter, sessionRevision);
-      setSessions((count) => count + 1);
-    }
-    setStartedAt(undefined);
-    setPausedMs(0);
-    setSessionSubject(undefined);
-    setSessionRevision(undefined);
+    if (save && elapsed > 0 && !onBreak) logSessionTime(elapsed);
+    if (cycle) setDuration(cycle.workDuration);
+    clearLockSessionState();
     setResetPending(false);
     setShowZero(true);
+  };
+
+  const confirmGiveUp = (reason: string) => {
+    const now = Date.now();
+    const totalMs = pausedMs + (startedAt === undefined ? 0 : Math.max(0, now - startedAt));
+    const loggedSeconds = Math.min(duration, Math.floor(totalMs / 1000));
+    if (startedAt !== undefined) completedStart.current = startedAt;
+    recordFocusSession(sessionSubject ?? '', loggedSeconds, mode, sessionChapter, sessionRevision, {
+      focusLockMode: sessionLockMode,
+      avoidedDistractions: sessionDistractions,
+      ...lockStats.current,
+      interrupted: true,
+      note: `Ended early: ${reason}`,
+    });
+    if (cycle) setDuration(cycle.workDuration);
+    clearLockSessionState();
+    setInterruptedSummary({
+      title: 'Focus Lock ended early',
+      detail: `Reason: ${reason}. Recorded in Study Log with no completion credit.`,
+    });
   };
 
   const requestReset = () => {
@@ -180,7 +480,7 @@ export function FocusTimerView({ visible }: { visible: boolean }) {
       finishTimer();
       return;
     }
-    if (total >= 1000) {
+    if (total >= 1000 && !onBreak) {
       setPausedMs(total);
       setStartedAt(undefined);
       setResetPending(true);
@@ -197,20 +497,48 @@ export function FocusTimerView({ visible }: { visible: boolean }) {
     updateSettings({ pomodoroSeconds: inputSeconds, pomodoroMinutes: inputSeconds / 60 });
   };
 
-  if (!visible) return null;
+  if (!visible && !lockSessionActive) return null;
 
-  const loggedTime = formatElapsed(studentFocusSessions.reduce((sum, session) => sum + sessionSeconds(session), 0));
+  const loggedTime = formatElapsed(studentFocusSessions.reduce((sum, session) => sum + creditedSessionSeconds(session), 0));
   const progress = countingDown ? elapsed / duration * 100 : 0;
   const formatted = formatDuration(countingDown ? (showZero ? 0 : duration - elapsed) : elapsed);
 
+  const phaseLabel = cycle?.phase === 'short' ? 'Short break' : cycle?.phase === 'long' ? 'Long break' : 'Work';
+  const activeLockSubtitle = sessionRevision
+    ? revisionItems.find(({ id }) => id === sessionRevision.chapterId)?.title
+    : sessionChapter
+      ? (() => {
+          const ch = syllabus.chapters.find(({ id }) => id === sessionChapter);
+          return ch ? chapterTitle(ch) : undefined;
+        })()
+      : undefined;
+
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
+    <>
+      <div className="mx-auto max-w-5xl space-y-5">
       <div>
         <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#2B2D26] dark:text-text-primary">{workspaceLabels.timer}</h1>
         <p className="mt-0.5 text-sm text-[#6B705C] dark:text-text-secondary">
           Choose a {workspaceLabels.category.toLowerCase()} and start a countdown or track elapsed study time.
         </p>
       </div>
+
+      {interruptedSummary && (
+        <Card role="status" className="border-danger-text/30 bg-danger-bg/60 p-4 dark:bg-danger-bg">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle size={18} className="mt-0.5 shrink-0 text-danger-text" aria-hidden="true" />
+              <div>
+                <p className="text-sm font-bold text-danger-text">{interruptedSummary.title}</p>
+                <p className="mt-0.5 text-xs text-text-secondary">{interruptedSummary.detail}</p>
+              </div>
+            </div>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setInterruptedSummary(undefined)}>
+              Dismiss
+            </Button>
+          </div>
+        </Card>
+      )}
 
       <div className="flex flex-wrap gap-4">
         <Card className="flex min-w-0 flex-[3_1_19rem] flex-col justify-center bg-gradient-to-b from-bg-card to-bg-main/45 p-4 sm:p-6">
@@ -227,6 +555,9 @@ export function FocusTimerView({ visible }: { visible: boolean }) {
                 </Button>
               ))}
             </div>
+            {countingDown && (cycle || db.settings.pomodoroCycle) && <p role="status" className="mb-3 text-sm font-semibold">
+              Pomodoro · {phaseLabel}
+            </p>}
             <div
               className="grid aspect-square w-full max-w-[min(14rem,45dvh)] place-items-center rounded-full p-4 shadow-inner sm:max-w-60"
               style={{ background: `conic-gradient(var(--accent-primary) ${progress}%, var(--accent-secondary-tint) ${progress}% 100%)` }}
@@ -314,12 +645,25 @@ export function FocusTimerView({ visible }: { visible: boolean }) {
                 <DurationFields value={inputSeconds} onChange={setInputSeconds} disabled={sessionSubject !== undefined} />
                 <Button type="submit" variant="outline" className="justify-self-end rounded-xl" disabled={!inputSeconds || sessionSubject !== undefined}><TimerReset className="h-4 w-4 shrink-0" />Set timer</Button>
               </>}
+              {isMobilePwa && countingDown && (
+                <FocusLockSetup
+                  enabled={lockEnabled}
+                  onEnabledChange={setLockEnabled}
+                  lockMode={lockMode}
+                  onLockModeChange={setLockMode}
+                  selectedDistractions={avoidedDistractions}
+                  onSelectedDistractionsChange={setAvoidedDistractions}
+                  disabled={sessionSubject !== undefined}
+                />
+              )}
             </div>
           </form>
         </Card>
 
       </div>
 
+      {followUp && <FocusSessionFollowUp key={followUp.id} session={followUp} remaining={followUps.length}
+        onClose={() => setFollowUps((items) => items.slice(1))} />}
       <button type="button" aria-haspopup="dialog" onClick={() => openLog()}
         className="mobile-glass-card flex w-full items-center gap-3 rounded-[20px] border border-border-subtle bg-bg-card p-4 text-left transition-colors hover:bg-bg-elevated sm:px-5">
         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-success-bg text-success-text">
@@ -340,6 +684,27 @@ export function FocusTimerView({ visible }: { visible: boolean }) {
           <Button type="button" variant="outline" onClick={() => reset(false)}>Discard &amp; Reset</Button>
         </div>
       </Modal>}
-    </div>
+      </div>
+
+      {lockSessionActive && sessionLockMode && (
+        <FocusLockOverlay
+          subject={sessionSubject ?? focusSubject}
+          subtitle={activeLockSubtitle}
+          lockMode={sessionLockMode}
+          avoidedDistractions={sessionDistractions}
+          distractionCount={distractionCount}
+          awaySeconds={awaySeconds}
+          warning={lockWarning}
+          formattedTime={formatted}
+          progress={progress}
+          running={running}
+          giveUpOpen={giveUpOpen}
+          onTogglePause={startOrPause}
+          onOpenGiveUp={() => setGiveUpOpen(true)}
+          onCancelGiveUp={() => setGiveUpOpen(false)}
+          onConfirmGiveUp={confirmGiveUp}
+        />
+      )}
+    </>
   );
 }

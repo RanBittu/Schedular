@@ -1,27 +1,28 @@
 import { openSearchSection, useSearchRequest } from '@/components/layout/searchNavigation';
-import { useId, useRef, useState, type CSSProperties } from 'react';
-import { BookmarkPlus, CalendarDays, CalendarRange, Copy, Download, Layers, Pencil, Plus, RotateCcw, Settings2, Trash2 } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react';
+import { ArrowLeftRight, BookmarkPlus, CalendarDays, CalendarRange, ClipboardPaste, Copy, Download, GripVertical, Layers, Pencil, Plus, RotateCcw, Settings2, Trash2 } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { RequiredMark, Button, Card, Input, Modal, Select } from '@/components/ui/Primitives';
 import { StatisticsPeriodPicker } from '@/components/ui/StatisticsPeriodPicker';
-import { availableTimeRows, overlappingTimeRow, periodMinutes, slotLabel, timetableColor, timetableDays, timetableRows, weekPresets } from '@/services/timetable';
+import { availableTimeRows, editTimetableSlots, overlappingTimeRow, periodMinutes, slotLabel, timetableColor, timetableDays, timetableRows, weekPresets, type TimetableCell, type TimetableSlotEdit } from '@/services/timetable';
 import { applyTimetablePreset, editTimetablePreset, removeTimetablePreset, saveTimetablePreset, timetableFor, timetableKind, timetableMetrics, timetableModeFor, timetableModes } from '@/services/timetableModes';
 import { plainText, stripTextControls } from '@/utils/plainText';
 import { cn } from '@/utils/cn';
 import { formatDisplayDate, getDayName } from '@/utils/dateUtils';
 import type { TimetableRow, TimetableSlot, Weekday } from '@/types/timetable';
-import { CustomPresetEditor, SlotEditor, TimeEditor, WeekEditor } from './TimetableEditors';
+import { CustomPresetEditor, SlotEditor, TimeEditor, TransferSlotEditor, WeekEditor } from './TimetableEditors';
 import { TimeSlotGenerator } from './TimeSlotGenerator';
 
-type Editing = { kind: 'time'; id?: string } | { kind: 'slot'; id: string; day: Weekday }
+type Editing = { kind: 'time'; id?: string } | { kind: 'slot' | 'transfer'; id: string; day: Weekday }
   | { kind: 'preset'; preset: { id: string; label: string } } | { kind: 'save-preset' } | { kind: 'manage-presets' }
   | { kind: 'edit-preset' | 'remove-preset'; presetId: string }
   | { kind: 'week' } | { kind: 'remove'; id: string } | { kind: 'clear' } | { kind: 'duplicate'; source: Weekday; confirmAll?: boolean };
 
 const statisticsPeriods = [{ value: 'daily', label: 'Daily' }, { value: 'weekly', label: 'Weekly' }] as const;
+const sameCell = (a: TimetableCell | undefined, b: TimetableCell) => a?.rowId === b.rowId && a.day === b.day;
 
 export default function TimetableView() {
-  const { activeStudent, categories, updateTimetable, cloudStatus, useCase, plannerModes, workspaceLabels, today, syllabus, isViewAvailable } = useScheduler();
+  const { activeStudent, categories, updateTimetable, cloudStatus, useCase, plannerModes, workspaceLabels, today, syllabus, isViewAvailable, undoNotice } = useScheduler();
   const mode = timetableModeFor(useCase);
   const labels = timetableModes[mode];
   const timetable = timetableFor(activeStudent.timetable, mode);
@@ -56,6 +57,11 @@ export default function TimetableView() {
   const copyTo = copyTargets.includes(destination) ? destination : copyTargets[0];
   const [exporting, setExporting] = useState<string>();
   const [error, setError] = useState('');
+  const [clipboard, setClipboard] = useState<{ slot: TimetableSlot; stamp: boolean }>();
+  const [dragging, setDragging] = useState<TimetableCell>();
+  const [dropTarget, setDropTarget] = useState<TimetableCell>();
+  const dragSource = useRef<{ cell: TimetableCell; rows: TimetableRow[] }>();
+  const clipboardBar = useRef<HTMLDivElement>(null);
   const presetSelectId = useId();
   const setupForm = useRef<HTMLFormElement>(null);
   const editingRow = editing && 'id' in editing ? rows.find(({ id }) => id === editing.id) : undefined;
@@ -66,6 +72,17 @@ export default function TimetableView() {
   const openScheduleEditor = (editor: Editing) => {
     if (validateSetup()) setEditing(editor);
   };
+
+  useEffect(() => {
+    if (!clipboard) return;
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+      if (clipboardBar.current?.contains(document.activeElement)) document.getElementById('timetable-schedule')?.focus({ preventScroll: true });
+      setClipboard(undefined);
+    };
+    window.addEventListener('keydown', onEscape);
+    return () => window.removeEventListener('keydown', onEscape);
+  }, [clipboard]);
 
   useSearchRequest('timetable', (request) => {
     switch (request.kind) {
@@ -101,18 +118,62 @@ export default function TimetableView() {
     }
   });
 
-  const editRow = (id: string, edit: (row: TimetableRow) => TimetableRow) => {
-    updateTimetable((previous) => ({ ...previous, rows: previous.rows.map((entry) => entry.id === id ? edit(entry) : entry) }));
+  const commitSlots = (edits: TimetableSlotEdit[], message?: string, baseline = timetable.rows) => {
+    updateTimetable((previous) => {
+      const activeDays = timetableDays(previous);
+      if (!edits.every(({ day }) => activeDays.includes(day))) return previous;
+      const rows = editTimetableSlots(previous.rows, baseline, edits);
+      return rows === previous.rows ? previous : { ...previous, rows };
+    }, message, (before, after, current) => {
+      const original = new Map(before.rows.map(({ id, slots }) => [id, slots]));
+      const applied = new Map(after.rows.map(({ id, slots }) => [id, slots]));
+      const restore = edits.flatMap(({ rowId, day }) => {
+        const slot = original.get(rowId)?.[day];
+        return slot === applied.get(rowId)?.[day] ? [] : [{ rowId, day, slot }];
+      });
+      const rows = editTimetableSlots(current.rows, after.rows, restore);
+      return rows === current.rows ? current : { ...current, rows };
+    });
+  };
+  const pasteSlot = (row: TimetableRow, day: Weekday) => {
+    if (!clipboard || !validateSetup()) return;
+    commitSlots([{ rowId: row.id, day, slot: structuredClone(clipboard.slot) }], row.slots[day] ? 'Period replaced.' : undefined);
+  };
+  const copySlot = (slot: TimetableSlot) => setClipboard({ slot: structuredClone(slot), stamp: true });
+  const transferSlot = (source: TimetableCell, target: TimetableCell, copy: boolean, baseline = timetable.rows) => {
+    if (sameCell(source, target) || !days.includes(source.day)) return;
+    const slot = baseline.find(({ id }) => id === source.rowId)?.slots[source.day];
+    const destination = baseline.find(({ id }) => id === target.rowId);
+    if (!slot || !destination) return;
+    const replaced = destination.slots[target.day];
+    const edits = [{ ...target, slot: copy ? structuredClone(slot) : slot }];
+    if (!copy) {
+      commitSlots([...edits, { ...source, slot: replaced }], replaced ? 'Periods swapped.' : 'Period moved.', baseline);
+    } else {
+      commitSlots([...edits, { ...source, slot }], replaced ? 'Period replaced.' : undefined, baseline);
+    }
+  };
+  const endDrag = () => {
+    dragSource.current = undefined;
+    setDragging(undefined);
+    setDropTarget(undefined);
+  };
+  const overCell = (event: DragEvent<HTMLTableCellElement>, cell: TimetableCell) => {
+    const source = dragSource.current;
+    if (!source || sameCell(source.cell, cell)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = event.altKey ? 'copy' : 'move';
+    setDropTarget((previous) => sameCell(previous, cell) ? previous : cell);
   };
   const removeRow = (id: string) => {
     updateTimetable((previous) => {
       const rows = previous.rows.filter((entry) => entry.id !== id);
       return { ...previous, rows, presetId: rows.length ? previous.presetId : undefined };
-    });
+    }, 'Time row removed');
     close();
   };
   const saveWeek = (days: Weekday[]) => {
-    updateTimetable((previous) => ({ ...previous, days }));
+    updateTimetable((previous) => ({ ...previous, days }), 'Timetable days updated');
     if (!days.includes(selectedDay)) {
       setSelectedDay(days[0]);
       setOpenedDate(undefined);
@@ -127,23 +188,11 @@ export default function TimetableView() {
   };
   const occupiedTargets = copyTargets.filter((target) => rows.some((row) => row.slots[target]));
   const copyDay = (targets: Weekday[]) => {
-    if (!copySource || !targets.length) return;
-    updateTimetable((previous) => {
-      if (!previous.rows.some((row) => row.slots[copySource])) return previous;
-      const days = timetableDays(previous);
-      if (!days.includes(copySource)) return previous;
-      const activeTargets = targets.filter((target) => days.includes(target));
-      const rows = previous.rows.map((row) => {
-        const slots = { ...row.slots };
-        const source = slots[copySource];
-        for (const target of activeTargets) {
-          if (source) slots[target] = { ...source };
-          else delete slots[target];
-        }
-        return { ...row, slots };
-      });
-      return { ...previous, rows };
-    });
+    if (!copySource || !copyDays.includes(copySource) || !targets.length) return;
+    const edits = rows.flatMap((row) => targets.map((day) => ({
+      rowId: row.id, day, slot: row.slots[copySource] ? structuredClone(row.slots[copySource]) : undefined,
+    })));
+    commitSlots(edits, targets.some((day) => occupiedTargets.includes(day)) ? 'Day schedule replaced.' : undefined);
     close();
   };
   const applyPreset = (presetId: string) => {
@@ -151,7 +200,7 @@ export default function TimetableView() {
       const planningPeriod = plainText(previous.academicSession ?? '')
         || (mode === 'study' ? activeStudent.batch || `${sessionYear}–${sessionYear + 1}` : '');
       return applyTimetablePreset(previous, mode, presetId, categories, planningPeriod);
-    });
+    }, 'Timetable preset applied');
     close();
   };
   const savePreset = (name: string) => {
@@ -186,23 +235,75 @@ export default function TimetableView() {
     {invalidRows.has(row.id) && <span className="block text-xs text-danger-text">Check time range</span>}
     <div className="text-xs font-normal text-text-secondary">{periodMinutes(row)} min</div>
   </div>;
-  const slotCard = (row: TimetableRow, weekday: Weekday) => {
+  const slotCard = (row: TimetableRow, weekday: Weekday, desktop = false) => {
+    const cell = { rowId: row.id, day: weekday };
     const slot = row.slots[weekday];
     const name = slot ? slotLabel(slot, categories) : '';
+    const location = `${weekday} at ${row.start}`;
     const details = slot ? [mode !== 'personal' && timetableKind(slot, mode), slot.activityLabel, slot.topic, slot.priority].filter(Boolean).join(' · ') : '';
-    return <button type="button" aria-label={slot ? 'Edit ' + name + ' on ' + weekday + ' at ' + row.start : 'Add slot on ' + weekday + ' at ' + row.start}
-      onClick={() => openScheduleEditor({ kind: 'slot', id: row.id, day: weekday })}
-      data-slot-color={slot?.color}
+    const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+      if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey) return;
+      switch (event.key.toLowerCase()) {
+        case 'c':
+          if (!slot || window.getSelection()?.toString()) return;
+          event.preventDefault();
+          copySlot(slot);
+          break;
+        case 'v':
+          if (!clipboard) return;
+          event.preventDefault();
+          pasteSlot(row, weekday);
+          break;
+        case 'z':
+          if (!undoNotice) return;
+          event.preventDefault();
+          undoNotice.undo();
+          break;
+      }
+    };
+
+    return <div data-slot-color={slot?.color}
       style={slot ? { '--slot-color': timetableColor(slot.color) } as CSSProperties : undefined}
-      className={slot
-        ? 'timetable-slot flex min-h-12 w-full flex-col gap-1 rounded-xl border p-2 text-left [overflow-wrap:anywhere]'
-        : 'flex min-h-12 w-full items-center justify-center gap-1 rounded-xl border border-dashed border-border-subtle text-xs font-semibold text-text-secondary hover:bg-bg-elevated'}>
-      {slot ? <>
-        <span className="flex w-full items-start justify-between gap-1 text-sm font-bold">{name}<Pencil aria-hidden="true" size={13} className="mt-0.5 shrink-0" /></span>
-        {details && <span className="whitespace-pre-line text-xs">{details}</span>}
-        {slot.notes && <span className="whitespace-pre-line text-xs opacity-80">{slot.notes}</span>}
-      </> : <><Plus size={15} /> Add slot</>}
-    </button>;
+      className={cn('flex h-full min-w-0 flex-col rounded-xl border [overflow-wrap:anywhere]',
+        slot ? 'timetable-slot' : 'border-dashed border-border-subtle text-text-secondary hover:bg-bg-elevated',
+        desktop && sameCell(dragging, cell) && 'opacity-50')}
+      onKeyDown={onKeyDown}
+      draggable={desktop && Boolean(slot)}
+      onDragStart={desktop && slot ? (event) => {
+        dragSource.current = { cell, rows: timetable.rows };
+        event.dataTransfer.setData('application/x-scheduler-period', JSON.stringify(cell));
+        event.dataTransfer.effectAllowed = 'copyMove';
+        setDragging(cell);
+      } : undefined}
+      onDragEnd={desktop ? endDrag : undefined}>
+      <button type="button"
+        aria-label={clipboard?.stamp ? `${slot ? 'Replace' : 'Paste period on'} ${name ? name + ' on ' : ''}${location}`
+          : slot ? `Edit ${name} on ${location}` : `Add slot on ${location}`}
+        onClick={() => clipboard?.stamp ? pasteSlot(row, weekday) : openScheduleEditor({ kind: 'slot', id: row.id, day: weekday })}
+        className={cn('flex min-h-12 w-full rounded-xl p-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-primary',
+          slot ? 'flex-1 flex-col gap-1 text-left' : 'flex-1 items-center justify-center gap-1 text-xs font-semibold')}>
+        {slot ? <>
+          <span className="flex w-full items-start justify-between gap-1 text-sm font-bold">{name}
+            {clipboard?.stamp ? <ClipboardPaste aria-hidden="true" size={13} className="mt-0.5 shrink-0" />
+              : <Pencil aria-hidden="true" size={13} className="mt-0.5 shrink-0" />}
+          </span>
+          {details && <span className="whitespace-pre-line text-xs">{details}</span>}
+          {slot.notes && <span className="whitespace-pre-line text-xs opacity-80">{slot.notes}</span>}
+        </> : clipboard?.stamp ? <><ClipboardPaste aria-hidden="true" size={15} /> Paste period</> : <><Plus aria-hidden="true" size={15} /> Add slot</>}
+      </button>
+      {(slot || (clipboard && !clipboard.stamp)) && <div className="timetable-slot-actions flex flex-wrap items-center gap-0.5 px-1 pb-1">
+        {slot && <>
+          <button type="button" className="timetable-slot-action" title="Copy period" aria-label={`Copy period: ${name} on ${location}`}
+            onClick={() => copySlot(slot)}><Copy aria-hidden="true" size={15} /></button>
+          <button type="button" className="timetable-slot-action" title="Duplicate / Move / Swap" aria-label={`Duplicate / Move / Swap: ${name} on ${location}`}
+            onClick={() => openScheduleEditor({ kind: 'transfer', id: row.id, day: weekday })}><ArrowLeftRight aria-hidden="true" size={15} /></button>
+        </>}
+        {clipboard && !clipboard.stamp && <button type="button" className="timetable-slot-action" title={slot ? 'Replace with copied period' : 'Paste period'}
+          aria-label={`Paste period on ${location}`} onClick={() => pasteSlot(row, weekday)}><ClipboardPaste aria-hidden="true" size={15} /></button>}
+        {slot && desktop && <span className="grid size-7 cursor-grab place-items-center rounded-md active:cursor-grabbing"
+          title="Drag to move or swap. Hold Alt / Option to copy." aria-hidden="true"><GripVertical size={16} /></span>}
+      </div>}
+    </div>;
   };
 
   return <div className="min-w-0 space-y-5">
@@ -307,7 +408,7 @@ export default function TimetableView() {
       <TimeSlotGenerator rows={rows} validateSetup={validateSetup} onGenerate={addGeneratedRows} />
     </div>
 
-    <Card id="timetable-schedule" tabIndex={-1} className="min-w-0 overflow-hidden">
+    <Card id="timetable-schedule" tabIndex={-1} className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle p-4 sm:px-5">
         <div>
           <h2 className="text-base font-bold">Weekly schedule</h2>
@@ -327,6 +428,20 @@ export default function TimetableView() {
           </Button>
         </div>
       </div>
+      {clipboard && <div ref={clipboardBar} className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border-subtle bg-bg-card px-3 py-1.5 shadow-sm sm:px-5">
+        <div role="status" className="flex min-w-0 flex-1 basis-36 items-center gap-2 text-sm font-semibold [overflow-wrap:anywhere]">
+          <span aria-hidden="true" className="size-3.5 shrink-0 rounded-full border border-border-subtle" style={{ backgroundColor: timetableColor(clipboard.slot.color) }} />
+          <span>Copied: {slotLabel(clipboard.slot, categories)}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          <Button size="sm" aria-pressed={clipboard.stamp} variant={clipboard.stamp ? 'primary' : 'outline'}
+            onClick={() => setClipboard({ ...clipboard, stamp: !clipboard.stamp })}>Stamp mode</Button>
+          <Button size="sm" variant="ghost" onClick={() => {
+            document.getElementById('timetable-schedule')?.focus({ preventScroll: true });
+            setClipboard(undefined);
+          }}>Done</Button>
+        </div>
+      </div>}
       {rows.length === 0 ? (
         <div className="grid justify-items-center gap-2 bg-bg-main/40 px-4 py-7 text-center">
           <div className="grid size-10 place-items-center rounded-xl bg-bg-elevated text-text-secondary">
@@ -364,7 +479,23 @@ export default function TimetableView() {
               </thead>
               <tbody>{rows.map((row) => <tr key={row.id} className="border-t border-border-subtle">
                 <th scope="row" className="p-2 align-top">{timeLabel(row)}<div className="mt-1">{timeActions(row)}</div></th>
-                {days.map((weekday) => <td key={weekday} className="border-l border-border-subtle p-1.5 align-top">{slotCard(row, weekday)}</td>)}
+                {days.map((weekday) => {
+                  const cell = { rowId: row.id, day: weekday };
+                  return <td key={weekday} className={cn('border-l border-border-subtle p-1.5 align-top',
+                    sameCell(dropTarget, cell) && 'timetable-drop-target')}
+                    onDragOver={(event) => overCell(event, cell)}
+                    onDragLeave={(event) => {
+                      if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+                      setDropTarget((previous) => sameCell(previous, cell) ? undefined : previous);
+                    }}
+                    onDrop={(event) => {
+                      const source = dragSource.current;
+                      if (!source || sameCell(source.cell, cell)) return;
+                      event.preventDefault();
+                      if (validateSetup()) transferSlot(source.cell, cell, event.altKey, source.rows);
+                      endDrag();
+                    }}>{slotCard(row, weekday, true)}</td>;
+                })}
               </tr>)}</tbody>
             </table>
           </div>
@@ -460,17 +591,21 @@ export default function TimetableView() {
       });
       close();
     }} />}
-    {editing?.kind === 'slot' && editingRow && <SlotEditor slot={editingRow.slots[editing.day]}
+    {editing?.kind === 'slot' && editingRow && days.includes(editing.day) && <SlotEditor slot={editingRow.slots[editing.day]}
+      sourceDay={editing.day} days={days} occupiedDays={days.filter((day) => Boolean(editingRow.slots[day]))}
       subtitle={editing.day + ' · ' + editingRow.start + '–' + editingRow.end} categories={categories} syllabusChapters={syllabus.chapters}
       syllabusAvailable={isViewAvailable('syllabus')} mode={mode} onClose={close}
-      onSave={(slot?: TimetableSlot) => {
-        const weekday = editing.day;
-        editRow(editingRow.id, (row) => {
-          const slots = { ...row.slots };
-          if (slot) slots[weekday] = slot;
-          else delete slots[weekday];
-          return { ...row, slots };
-        });
+      onSave={(slot, additionalDays = []) => {
+        const edits = [editing.day, ...additionalDays].map((day) => ({ rowId: editingRow.id, day, slot: slot && structuredClone(slot) }));
+        const replaced = additionalDays.some((day) => editingRow.slots[day]);
+        commitSlots(edits, !slot ? 'Period removed.' : replaced ? 'Repeating periods saved.' : undefined);
+        close();
+      }} />}
+    {editing?.kind === 'transfer' && editingRow && days.includes(editing.day) && editingRow.slots[editing.day] && <TransferSlotEditor
+      source={{ rowId: editingRow.id, day: editing.day }} days={days} rows={rows}
+      name={slotLabel(editingRow.slots[editing.day]!, categories)} onClose={close}
+      onTransfer={(target, copy) => {
+        transferSlot({ rowId: editingRow.id, day: editing.day }, target, copy);
         close();
       }} />}
     {copySource && copyTo && <Modal open
@@ -511,7 +646,7 @@ export default function TimetableView() {
       <div className="mt-4 flex flex-wrap gap-2">
         <Button variant="danger" onClick={() => {
           if (editing.kind === 'remove') removeRow(editing.id);
-          else { updateTimetable((previous) => ({ ...previous, rows: [], presetId: undefined })); close(); }
+          else { updateTimetable((previous) => ({ ...previous, rows: [], presetId: undefined }), 'Timetable cleared'); close(); }
         }}>{editing.kind === 'clear' ? 'Clear timetable' : 'Remove time row'}</Button>
         <Button variant="outline" onClick={close}>Cancel</Button>
       </div>

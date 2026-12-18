@@ -1,6 +1,6 @@
 import type { FocusSession, SchedulerDatabase, TestRecord } from '@/types/scheduler';
 import type { Syllabus, SyllabusChapter, SyllabusLink, SyllabusStage } from '@/types/syllabus';
-import { sessionSeconds } from '@/services/focusTime';
+import { creditedSessionSeconds } from '@/services/focusTime';
 import { getUseCase } from '@/services/workspaceModes';
 import { subjectKey } from '@/services/subjectCategories';
 import { plainText } from '@/utils/plainText';
@@ -25,7 +25,7 @@ export function chapterProgress(chapters: SyllabusChapter[]) {
 
 export function chapterMetrics(chapterId: string, sessions: FocusSession[], tests: TestRecord[], threshold: number) {
   const seconds = sessions.reduce((sum, session) =>
-    session.syllabusChapterId === chapterId ? sum + sessionSeconds(session) : sum, 0);
+    session.syllabusChapterId === chapterId ? sum + creditedSessionSeconds(session) : sum, 0);
   const linked = tests.filter((test) => test.kind !== 'review' && test.syllabusChapterIds?.includes(chapterId));
   const scores = linked.flatMap((test, index) => test.status === 'graded' && test.marksObtained !== null && test.maxMarks
     ? [{ score: test.marksObtained / test.maxMarks * 100, date: test.date, gradedAt: test.gradedAt ?? '', index }] : []);

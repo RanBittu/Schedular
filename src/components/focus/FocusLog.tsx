@@ -1,8 +1,8 @@
 import { chapterTitle } from '@/services/syllabus';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { BookOpen, CalendarDays, Clock3, Layers, Tag, Trash2, Trophy } from 'lucide-react';
-import { Button, Modal, Select } from '@/components/ui/Primitives';
-import { formatElapsed, sessionSeconds } from '@/services/focusTime';
+import { BookOpen, CalendarDays, Clock3, Layers, Lock, ShieldAlert, Tag, Trash2, Trophy } from 'lucide-react';
+import { Badge, Button, Modal, Select } from '@/components/ui/Primitives';
+import { creditedSessionSeconds, formatElapsed, sessionSeconds } from '@/services/focusTime';
 import { useScheduler } from '@/store/SchedulerContext';
 import { toIsoDate } from '@/utils/dateUtils';
 
@@ -23,15 +23,16 @@ export function FocusLog({ onClose, sessionId }: { onClose: () => void; sessionI
   const [subject, setSubject] = useState<string>();
   const [pending, setPending] = useState<string>();
   const todaySessions = studentFocusSessions.filter(({ completedAt }) => toIsoDate(new Date(completedAt)) === today);
+  const todayCompletedSessions = todaySessions.filter((session) => !session.interrupted);
   const subjects = [...new Set(studentFocusSessions.map((session) => session.subject))].sort();
   const todayTotals = new Map<string, number>();
-  for (const session of todaySessions) {
-    todayTotals.set(session.subject, (todayTotals.get(session.subject) ?? 0) + sessionSeconds(session));
+  for (const session of todayCompletedSessions) {
+    todayTotals.set(session.subject, (todayTotals.get(session.subject) ?? 0) + creditedSessionSeconds(session));
   }
   const top = [...todayTotals].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
   const metrics = [
-    { icon: Clock3, label: 'Logged today', value: formatElapsed(todaySessions.reduce((sum, session) => sum + sessionSeconds(session), 0)) },
-    { icon: Layers, label: 'Sessions today', value: todaySessions.length },
+    { icon: Clock3, label: 'Logged today', value: formatElapsed(todayCompletedSessions.reduce((sum, session) => sum + creditedSessionSeconds(session), 0)) },
+    { icon: Layers, label: 'Sessions today', value: todayCompletedSessions.length },
     { icon: Trophy, wide: true, label: 'Top ' + workspaceLabels.category.toLowerCase() + ' today', value: top ? subjectLabel(top[0]) : '—' },
   ];
   const selected = subject !== undefined && subjects.includes(subject) ? subject : subjects[0];
@@ -71,19 +72,43 @@ export function FocusLog({ onClose, sessionId }: { onClose: () => void; sessionI
           className="rounded-2xl border border-border-subtle bg-bg-card p-3 focus:border-accent-primary sm:px-4">
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
             <div className="min-w-0">
-              <span className="focus-log-subject inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold [overflow-wrap:anywhere]"
-                style={{ '--subject-color': color } as CSSProperties}>
-                <Tag size={13} className="shrink-0" aria-hidden="true" />{subjectLabel(session.subject)}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="focus-log-subject inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold [overflow-wrap:anywhere]"
+                  style={{ '--subject-color': color } as CSSProperties}>
+                  <Tag size={13} className="shrink-0" aria-hidden="true" />{subjectLabel(session.subject)}
+                </span>
+                {session.interrupted ? (
+                  <Badge tone="terracotta">
+                    <ShieldAlert size={12} aria-hidden="true" />
+                    Interrupted
+                    {session.awaySeconds ? ` · left ${session.awaySeconds}s`
+                      : session.distractionCount ? ` · ${session.distractionCount} ${session.distractionCount === 1 ? 'switch' : 'switches'}` : ''}
+                  </Badge>
+                ) : session.focusLockMode ? (
+                  <Badge tone={(session.distractionCount ?? 0) > 0 ? 'bronze' : 'sage'}>
+                    <Lock size={12} aria-hidden="true" />
+                    {session.focusLockMode === 'strict' ? 'Strict Lock' : 'Focus Lock'} · {session.distractionCount ?? 0} {(session.distractionCount ?? 0) === 1 ? 'switch' : 'switches'}
+                    {(session.awaySeconds ?? 0) > 0 ? ` · ${session.awaySeconds}s away` : ''}
+                  </Badge>
+                ) : null}
+              </div>
               {chapter && <p className="mt-1 break-words text-xs font-semibold">{chapterTitle(chapter)}</p>}
               {plan && <p className="mt-1 break-words text-xs font-semibold">{plan.name}{revisionChapter && ' · ' + revisionChapter.title}</p>}
+              {!!session.avoidedDistractions?.length && (
+                <p className="mt-1 break-words text-xs text-text-secondary">
+                  Pledged to avoid{' '}
+                  {session.avoidedDistractions.join(', ')}
+                </p>
+              )}
+              {session.note && <p className="mt-1 break-words text-sm text-text-secondary">{session.note}</p>}
               <time className="mt-2 flex items-center gap-1.5 text-xs text-text-secondary" dateTime={session.completedAt}>
                 <CalendarDays size={13} className="shrink-0" aria-hidden="true" />{Number.isNaN(+date) ? 'Date unavailable' : timestamp.format(date)}
               </time>
             </div>
             <div className="text-right">
-              <p className="text-base font-extrabold tabular-nums">{formatElapsed(sessionSeconds(session))}</p>
+              <p className={`text-base font-extrabold tabular-nums ${session.interrupted ? 'text-text-secondary' : ''}`}>{formatElapsed(sessionSeconds(session))}</p>
               <p className="text-xs text-text-secondary">{session.mode === 'stopwatch' ? 'Stopwatch' : 'Focus Timer'}</p>
+              {session.interrupted && <p className="text-[11px] font-semibold text-danger-text">No completion credit</p>}
             </div>
             {pending !== session.id && <Button className="col-start-2 justify-self-end sm:col-start-auto" variant="ghost" size="sm"
               aria-label={'Delete ' + subjectLabel(session.subject) + ' session'} onClick={() => setPending(session.id)}><Trash2 size={15} /></Button>}

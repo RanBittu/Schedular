@@ -3,6 +3,8 @@ import { applyPatch, decodeWorkspace, diffWorkspace, encodeWorkspace, readWorksp
 import { connectionTimeoutMs } from '@/components/auth/WorkspaceLoading';
 import type { SchedulerDatabase } from '@/types/scheduler';
 
+export type CloudSyncState = 'synced' | 'saving' | 'offline' | 'error';
+
 export function useCloudWorkspace({ client, session, canCache }: Account & { canCache: (userId: string) => boolean }) {
   const userId = session.user.id;
   const cacheKey = `scheduler_pending_v1:${userId}`;
@@ -10,6 +12,7 @@ export function useCloudWorkspace({ client, session, canCache }: Account & { can
   const [db, setDbState] = useState<SchedulerDatabase | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [connectionError, setConnectionError] = useState<string>();
+  const [syncState, setSyncState] = useState<CloudSyncState>('saving');
   const [status, setStatus] = useState('Connecting to cloud…');
   const base = useRef<Workspace>(encodeWorkspace(null));
   const current = useRef<SchedulerDatabase | null>(null);
@@ -24,13 +27,14 @@ export function useCloudWorkspace({ client, session, canCache }: Account & { can
     setDbState(next);
   }, []);
 
-  const savePending = useCallback(() => {
-    if (!canCache(userId)) return;
+  const savePending = useCallback((next = current.current) => {
+    if (!canCache(userId)) return false;
     try {
-      const patch = diffWorkspace(base.current, encodeWorkspace(current.current));
+      const patch = diffWorkspace(base.current, encodeWorkspace(next));
       if (Object.keys(patch).length) localStorage.setItem(cacheKey, JSON.stringify(patch));
       else localStorage.removeItem(cacheKey);
-    } catch { /* storage may be unavailable */ }
+      return true;
+    } catch { return false; }
   }, [cacheKey, canCache, userId]);
 
   const cacheWorkspace = useCallback((workspace: Workspace) => {
@@ -58,13 +62,21 @@ export function useCloudWorkspace({ client, session, canCache }: Account & { can
   const runSync = useCallback(async (): Promise<boolean> => {
     if (!mounted.current) return false;
     clearTimeout(pending.current);
+    if (!navigator.onLine) {
+      setSyncState('offline');
+      setStatus('Offline. Changes are saved on this device.');
+      if (!bootstrapped.current && !restoreWorkspace()) setConnectionError('Connect to the internet to load this workspace.');
+      return false;
+    }
+    setSyncState('saving');
     try {
       if (pullNeeded.current || !bootstrapped.current) {
         pullNeeded.current = false;
+        setConnectionError(undefined);
         // The read RPC returns an empty workspace for new accounts. The first save creates the profile.
-        const connection = !bootstrapped.current ? new AbortController() : undefined;
-        const timer = connection && window.setTimeout(() => connection.abort(), connectionTimeoutMs);
-        const remote = await readWorkspace(client, connection?.signal).catch((error: unknown) => {
+        const connection = new AbortController();
+        const timer = window.setTimeout(() => connection.abort(), connectionTimeoutMs);
+        const remote = await readWorkspace(client, connection.signal).catch((error: unknown) => {
           if (connection?.signal.aborted) throw new Error('The workspace took too long to load. Check your connection and try again.');
           throw error;
         }).finally(() => window.clearTimeout(timer));
@@ -107,11 +119,15 @@ export function useCloudWorkspace({ client, session, canCache }: Account & { can
           throw new Error('Workspace changed on another device. Retry sync.');
         }
       }
-      if (mounted.current) setStatus('Cloud sync is up to date.');
+      if (mounted.current) {
+        setSyncState(navigator.onLine ? 'synced' : 'offline');
+        setStatus(navigator.onLine ? 'Cloud sync is up to date.' : 'Offline. Changes are saved on this device.');
+      }
       return true;
     } catch (error) {
       pullNeeded.current = true;
       if (mounted.current) {
+        setSyncState(navigator.onLine ? 'error' : 'offline');
         const message = error && typeof error === 'object' && 'message' in error
           ? String(error.message) : 'Cloud sync failed. Retry when connected.';
         const responseStatus = error instanceof Error && 'status' in error ? Number(error.status) : 0;
@@ -147,10 +163,20 @@ export function useCloudWorkspace({ client, session, canCache }: Account & { can
     const next = update(current.current);
     if (next === current.current) return;
     publish(next);
-    setStatus('Changes pending sync…');
+    setSyncState(navigator.onLine ? 'saving' : 'offline');
+    setStatus(navigator.onLine ? 'Changes pending sync…' : 'Offline. Changes are saved on this device.');
     savePending();
     schedule();
   }, [publish, savePending, schedule]);
+
+  const replaceDb = (next: SchedulerDatabase) => {
+    if (!savePending(next)) return false;
+    publish(next);
+    setSyncState(navigator.onLine ? 'saving' : 'offline');
+    setStatus(navigator.onLine ? 'Changes pending sync…' : 'Offline. Changes are saved on this device.');
+    schedule();
+    return true;
+  };
 
   const initialize = useCallback(async (next: SchedulerDatabase) => {
     publish(next);
@@ -160,19 +186,33 @@ export function useCloudWorkspace({ client, session, canCache }: Account & { can
 
   useEffect(() => {
     mounted.current = true;
-    const pull = () => { pullNeeded.current = true; schedule(); };
-    const channel = client.channel(`scheduler:${userId}:${crypto.randomUUID()}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `user_id=eq.${userId}` }, pull)
-      .subscribe((state) => { if (state === 'SUBSCRIBED') pull(); });
-    window.addEventListener('online', pull);
+    let channel: ReturnType<typeof client.channel> | undefined;
+    const pull = () => { pullNeeded.current = true; if (navigator.onLine) schedule(); };
+    const connect = () => {
+      if (!channel && navigator.onLine) {
+        channel = client.channel(`scheduler:${userId}:${crypto.randomUUID()}`)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `user_id=eq.${userId}` }, pull)
+          .subscribe((state) => { if (state === 'SUBSCRIBED') pull(); });
+      }
+    };
+    const online = () => { connect(); pull(); };
+    const offline = () => {
+      pullNeeded.current = true;
+      setSyncState('offline');
+      setStatus('Offline. Changes are saved on this device.');
+    };
+    connect();
+    window.addEventListener('online', online);
+    window.addEventListener('offline', offline);
     window.addEventListener('focus', pull);
     void flush();
     return () => {
       mounted.current = false;
       clearTimeout(pending.current);
-      window.removeEventListener('online', pull);
+      window.removeEventListener('online', online);
+      window.removeEventListener('offline', offline);
       window.removeEventListener('focus', pull);
-      void client.removeChannel(channel);
+      if (channel) void client.removeChannel(channel);
     };
   }, [client, flush, schedule, userId]);
 
@@ -186,5 +226,5 @@ export function useCloudWorkspace({ client, session, canCache }: Account & { can
     return !hasChanges();
   };
   const retry = () => { setConnectionError(undefined); pullNeeded.current = true; void flush(); };
-  return { db, setDb, loaded, status, connectionError, initialize, retry, syncBeforeSignOut };
+  return { db, setDb, replaceDb, loaded, status, syncState, connectionError, initialize, retry, syncBeforeSignOut };
 }

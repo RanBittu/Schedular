@@ -1,8 +1,9 @@
+import { RecurrenceFields } from '@/components/todos/RecurrenceFields';
 import { RevisionTestLink } from '@/components/syllabus/RevisionTestLink';
 import { SyllabusTestLinks } from '@/components/syllabus/SyllabusTestLinks';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useScheduler } from '@/store/SchedulerContext';
-import type { StudyDayItem, TestRecord, TodoItem, TodoPriority } from '@/types/scheduler';
+import type { StudyDayItem, TestRecord, TodoItem, TodoPriority, TodoRecurrence } from '@/types/scheduler';
 import { calculateTestGrade } from '@/utils/gradeUtils';
 import { RequiredMark, Badge, Button, Input, Modal, Select } from './Primitives';
 import { SubjectSelect } from './SubjectSelect';
@@ -58,15 +59,21 @@ function Notes({ value, onChange }: { value: string; onChange: (value: string) =
 }
 
 export function TodoEditor({ item, onClose }: { item: TodoItem; onClose: () => void }) {
-  const { updateTodo } = useScheduler();
+  const { updateTodo, db } = useScheduler();
+  const series = db.todos?.find(({ id }) => id === item.seriesId);
+  const [recurrence, setRecurrence] = useState<TodoRecurrence | undefined>(series?.recurrence);
   const [priority, setPriority] = useState(item.priority);
   return <EditEntry title="Edit task" name={item.title} subject={item.subject} subjectRequired date={item.dueDate || item.date} onClose={onClose}
-    onSave={({ name, subject, date }) => updateTodo(item.id, { title: name, subject, dueDate: date, priority })}>
+    onSave={({ name, subject, date }) => updateTodo(item.id, { title: name, subject, dueDate: date, priority, recurrence })}>
     <label className="block text-sm font-semibold">Priority<RequiredMark />
       <Select className="mt-1" required value={priority} onChange={(event) => setPriority(event.target.value as TodoPriority)}>
         {priorities.map((value) => <option key={value}>{value}</option>)}
       </Select>
     </label>
+    <RecurrenceFields value={recurrence} onChange={setRecurrence} />
+    {series && <p className="text-xs text-text-secondary">
+      Title, category, priority and repeat rule apply to future occurrences. The date applies to this task. Choose “Does not repeat” to end the series.
+    </p>}
   </EditEntry>;
 }
 

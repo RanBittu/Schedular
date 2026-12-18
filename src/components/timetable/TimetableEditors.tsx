@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { Button, Input, Modal, RequiredMark, Select } from '@/components/ui/Primitives';
-import { formatTime, overlappingTimeRow, periodMinutes, timeMinutes, timetableColors, weekdays } from '@/services/timetable';
+import { formatTime, overlappingTimeRow, periodMinutes, timeMinutes, timetableColors, weekdays, weekPresets, type TimetableCell } from '@/services/timetable';
 import { chapterTitle } from '@/services/syllabus';
 import { subjectKey } from '@/services/subjectCategories';
 import { timetableKind, timetableModes } from '@/services/timetableModes';
@@ -133,15 +133,18 @@ export function WeekEditor({ days, onClose, onSave }: {
 
 const colors = Object.keys(timetableColors) as TimetableColor[];
 
-export function SlotEditor({ slot, subtitle, categories, syllabusChapters, syllabusAvailable, mode, onClose, onSave }: {
+export function SlotEditor({ slot, sourceDay, days, occupiedDays, subtitle, categories, syllabusChapters, syllabusAvailable, mode, onClose, onSave }: {
   slot?: TimetableSlot;
+  sourceDay: Weekday;
+  days: Weekday[];
+  occupiedDays: Weekday[];
   subtitle: string;
   categories: SubjectCategory[];
   syllabusChapters: SyllabusChapter[];
   syllabusAvailable: boolean;
   mode: TimetableMode;
   onClose: () => void;
-  onSave: (slot?: TimetableSlot) => void;
+  onSave: (slot?: TimetableSlot, additionalDays?: Weekday[]) => void;
 }) {
   const labels = timetableModes[mode];
   const existingSubject = categories.find(({ id }) => id === slot?.subjectId)
@@ -160,6 +163,11 @@ export function SlotEditor({ slot, subtitle, categories, syllabusChapters, sylla
   const [kind, setKind] = useState(slot ? timetableKind(slot, mode) : labels.kinds[0]);
   const [priority, setPriority] = useState<TimetableSlot['priority']>(slot?.priority ?? 'Medium');
   const [color, setColor] = useState<TimetableColor | ''>(slot?.color ?? '');
+  const [selectedDays, setSelectedDays] = useState<Weekday[]>([]);
+  const additionalDays = days.filter((day) => day !== sourceDay);
+  const repeatDays = additionalDays.filter((day) => selectedDays.includes(day));
+  const weekdayTargets = additionalDays.filter((day) => weekPresets['5'].includes(day));
+  const replacements = repeatDays.filter((day) => occupiedDays.includes(day));
   const subject = categories.find(({ id }) => id === selection);
   const personal = mode === 'personal';
   const study = mode === 'study';
@@ -190,7 +198,7 @@ export function SlotEditor({ slot, subtitle, categories, syllabusChapters, sylla
         kind,
         priority: personal ? priority : undefined,
         color: color || colors[Math.max(0, labels.kinds.findIndex((option) => option === kind))],
-      });
+      }, repeatDays);
     }}>
       <label className="block text-sm font-semibold">{labels.kind}<RequiredMark />
         <Select className="mt-1" required value={kind} onChange={(event) => setKind(event.target.value)}>
@@ -264,10 +272,68 @@ export function SlotEditor({ slot, subtitle, categories, syllabusChapters, sylla
         </div>
         <p className="mt-1 text-xs text-text-secondary">{color ? timetableColors[color].name : 'A random color is assigned when you save.'}</p>
       </fieldset>
+      {additionalDays.length > 0 && <fieldset>
+        <legend className="mb-1 text-sm font-semibold">Also apply to</legend>
+        <div className="flex flex-wrap gap-1.5">
+          <Button type="button" size="sm" variant="outline" disabled={!weekdayTargets.length}
+            onClick={() => setSelectedDays(weekdayTargets)}>Weekdays</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => setSelectedDays(additionalDays)}>All days</Button>
+          {additionalDays.map((day) => <Button key={day} type="button" size="sm" aria-label={day}
+            aria-pressed={repeatDays.includes(day)} variant={repeatDays.includes(day) ? 'primary' : 'outline'}
+            onClick={() => setSelectedDays((previous) => previous.includes(day) ? previous.filter((item) => item !== day) : [...previous, day])}>
+            {day.slice(0, 3)}
+          </Button>)}
+        </div>
+        {replacements.length > 0 && <p className="mt-2 text-xs text-danger-text" role="status">Existing periods on {replacements.join(', ')} will be replaced.</p>}
+      </fieldset>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={!valid}>Save slot</Button>
         <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
         {slot && <Button type="button" variant="danger" onClick={() => onSave()}>Remove slot</Button>}
+      </div>
+    </form>
+  </Modal>;
+}
+
+export function TransferSlotEditor({ source, days, rows, name, onClose, onTransfer }: {
+  source: TimetableCell;
+  days: Weekday[];
+  rows: TimetableRow[];
+  name: string;
+  onClose: () => void;
+  onTransfer: (target: TimetableCell, copy: boolean) => void;
+}) {
+  const [day, setDay] = useState(source.day);
+  const [rowId, setRowId] = useState(source.rowId);
+  const targetRow = rows.find(({ id }) => id === rowId);
+  const occupied = Boolean(targetRow?.slots[day]);
+  const valid = days.includes(day) && targetRow && (rowId !== source.rowId || day !== source.day);
+
+  return <Modal open title="Duplicate / Move period" subtitle={name} onClose={onClose}>
+    <form className="space-y-4" onSubmit={(event) => {
+      event.preventDefault();
+      if (valid) onTransfer({ rowId, day }, false);
+    }}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-sm font-semibold">Target day
+          <Select className="mt-1" value={day} onChange={(event) => setDay(event.target.value as Weekday)}>
+            {days.map((weekday) => <option key={weekday}>{weekday}</option>)}
+          </Select>
+        </label>
+        <label className="text-sm font-semibold">Target time
+          <Select className="mt-1" value={rowId} onChange={(event) => setRowId(event.target.value)}>
+            {rows.map(({ id, start, end }) => <option key={id} value={id}>{start}–{end}</option>)}
+          </Select>
+        </label>
+      </div>
+      <p className="text-sm text-text-secondary" role="status">
+        {valid ? occupied ? 'Move will swap the two periods. Duplicate will replace the target period.' : 'This time is empty on the target day.'
+          : 'Choose a different day or time.'}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={!valid}>{valid && occupied ? 'Swap periods' : 'Move period'}</Button>
+        <Button type="button" variant="outline" disabled={!valid} onClick={() => onTransfer({ rowId, day }, true)}>Duplicate period</Button>
+        <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
       </div>
     </form>
   </Modal>;

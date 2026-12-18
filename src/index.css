@@ -154,11 +154,16 @@
   container: tracker / inline-size;
 }
 
+.planner-inline-add-label {
+  display: none;
+}
+
 .tracker-sort-mobile {
   display: none;
 }
 
 @container tracker (width < 60rem) {
+  .planner-inline-add-label,
   .tracker-sort-mobile {
     display: block;
   }
@@ -353,9 +358,24 @@
   background: color-mix(in srgb, var(--slot-accent) 27%, var(--bg-card));
 }
 
-:root[data-theme="dark"] .timetable-slot:focus-visible {
-  outline: 2px solid var(--slot-accent);
-  outline-offset: 2px;
+.timetable-slot-action {
+  @apply grid size-11 shrink-0 place-items-center rounded-md hover:bg-black/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-primary dark:hover:bg-white/10;
+}
+
+.timetable-drop-target {
+  outline: 2px dashed var(--accent-primary);
+  outline-offset: -3px;
+  background: color-mix(in srgb, var(--accent-primary) 12%, var(--bg-card));
+}
+
+@media (min-width: 1280px) and (hover: hover) and (pointer: fine) {
+  .timetable-slot-action {
+    @apply size-7;
+  }
+
+  .timetable-slot:not(:hover):not(:focus-within) .timetable-slot-actions {
+    opacity: 0;
+  }
 }
 
 .scheduler-topbar {

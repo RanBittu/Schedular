@@ -17,6 +17,13 @@ export function workspaceSettings(settings?: Partial<AppSettings> | null): AppSe
     ...(settings?.focusRingtoneSeconds === undefined ? {} : { focusRingtoneSeconds: settings.focusRingtoneSeconds }),
     deepWorkMinutes: settings?.deepWorkMinutes ?? defaultSettings.deepWorkMinutes,
     ...(settings?.todoRollover === undefined ? {} : { todoRollover: settings.todoRollover }),
+    ...(settings?.pomodoroCycle === undefined ? {} : { pomodoroCycle: settings.pomodoroCycle }),
+    ...(settings?.shortBreakMinutes === undefined ? {} : { shortBreakMinutes: settings.shortBreakMinutes }),
+    ...(settings?.longBreakMinutes === undefined ? {} : { longBreakMinutes: settings.longBreakMinutes }),
+    ...(settings?.sessionsPerLongBreak === undefined ? {} : { sessionsPerLongBreak: settings.sessionsPerLongBreak }),
+    ...(settings?.browserNotifications === undefined ? {} : { browserNotifications: settings.browserNotifications }),
+    ...(settings?.focusLockDefaultEnabled === undefined ? {} : { focusLockDefaultEnabled: settings.focusLockDefaultEnabled }),
+    ...(settings?.focusLockDefaultMode === undefined ? {} : { focusLockDefaultMode: settings.focusLockDefaultMode }),
   };
 }
 

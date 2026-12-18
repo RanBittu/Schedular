@@ -42,6 +42,50 @@ export function timetableRows(timetable: TimetableSchedule) {
   return [...timetable.rows].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
 }
 
+export interface TimetableCell {
+  rowId: string;
+  day: Weekday;
+}
+
+export interface TimetableSlotEdit extends TimetableCell {
+  slot: TimetableSlot | undefined;
+}
+
+function sameSlot(a: TimetableSlot | undefined, b: TimetableSlot | undefined) {
+  return a === b || Boolean(a && b && a.subjectId === b.subjectId && a.label === b.label
+    && a.activityLabel === b.activityLabel && a.topic === b.topic && a.kind === b.kind
+    && a.priority === b.priority && a.notes === b.notes && a.color === b.color
+    && a.syllabusSelection?.chapterId === b.syllabusSelection?.chapterId
+    && a.syllabusSelection?.topicId === b.syllabusSelection?.topicId);
+}
+
+// Check every touched cell before applying any edits, including both ends of a swap.
+export function editTimetableSlots(rows: TimetableRow[], baseline: TimetableRow[], edits: TimetableSlotEdit[]) {
+  const currentById = new Map(rows.map((row) => [row.id, row]));
+  const baselineById = new Map(baseline.map((row) => [row.id, row]));
+  const editsByRow = new Map<string, TimetableSlotEdit[]>();
+  for (const edit of edits) {
+    const row = currentById.get(edit.rowId);
+    const original = baselineById.get(edit.rowId);
+    if (!row || !original || !sameSlot(row.slots[edit.day], original.slots[edit.day])) return rows;
+    if (sameSlot(row.slots[edit.day], edit.slot)) continue;
+    const rowEdits = editsByRow.get(row.id) ?? [];
+    rowEdits.push(edit);
+    editsByRow.set(row.id, rowEdits);
+  }
+  if (!editsByRow.size) return rows;
+  return rows.map((row) => {
+    const rowEdits = editsByRow.get(row.id);
+    if (!rowEdits) return row;
+    const slots = { ...row.slots };
+    for (const { day, slot } of rowEdits) {
+      if (slot) slots[day] = slot;
+      else delete slots[day];
+    }
+    return { ...row, slots };
+  });
+}
+
 const clockTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 export function timeMinutes(time: string) {

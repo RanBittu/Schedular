@@ -1,13 +1,14 @@
+import { AddSessionsModal } from './AddSessionsModal';
 import { openSearchSection, useSearchRequest } from '@/components/layout/searchNavigation';
 import { SectionHeading } from '@/components/ui/SectionHeading';
 import { SessionEditor } from '@/components/ui/EntryEditors';
-import { Pencil } from 'lucide-react';
+import { CalendarArrowDown, Pencil } from 'lucide-react';
 import { FilterDropdown } from '@/components/ui/FilterDropdown';
 import { FilterBar, FilterDate, FilterSearch } from '@/components/ui/FilterBar';
 import { DateOrderButton } from '@/components/ui/DateOrderButton';
 import { MetricGrid, MetricTile } from '@/components/ui/MetricGrid';
 import { QuickActions } from '@/components/ui/QuickActions';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -19,9 +20,8 @@ import {
   X,
 } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
-import { RequiredMark, Badge, Button, Card, Input, Modal, SubjectBadge } from '@/components/ui/Primitives';
-import { SubjectSelect } from '@/components/ui/SubjectSelect';
-import { formatDisplayDate, getDayName, getWeekDates, shiftIsoDate, toIsoDate } from '@/utils/dateUtils';
+import { Badge, Button, Card, SubjectBadge } from '@/components/ui/Primitives';
+import { formatDisplayDate, getWeekDates, shiftIsoDate } from '@/utils/dateUtils';
 import { subjectKey } from '@/services/subjectCategories';
 import { compareStudyDays } from '@/services/timetablePlanner';
 import { cn } from '@/utils/cn';
@@ -38,26 +38,12 @@ interface PlannerViewProps {
   onSessionRequestHandled: () => void;
 }
 
-interface DraftSession {
-  key: string;
-  subject: string;
-  topic: string;
-  isTest: boolean;
-}
-
-const createEmptySession = (subject = ''): DraftSession => ({
-  key: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-  subject,
-  topic: '',
-  isTest: false,
-});
-
 export function PlannerView({ onOpenWeeklyPlanner, sessionRequest, onSessionRequestHandled }: PlannerViewProps) {
   const {
-    studyDaysForDates, subjectOptions, subjectStyle, workspaceLabels, useCase, hasAcademicTracking, today, isViewAvailable,
+    studyDaysForDates, subjectOptions, subjectStyle, workspaceLabels, useCase, hasAcademicTracking, today,
     toggleTaskStatus,
     toggleCatchUpDone,
-    addStudyDays,
+    moveStudyDays,
     deleteStudyDay,
   } = useScheduler();
 
@@ -67,7 +53,7 @@ export function PlannerView({ onOpenWeeklyPlanner, sessionRequest, onSessionRequ
   const [localSearch, setLocalSearch] = useState('');
   const [selectedSubject, setSubjectFilter] = useState('');
   const [editingId, setEditingId] = useState<string>();
-  const [addOpen, setAddOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState<SessionRequest | null>(null);
   const [dateSelection, setSelectedDate] = useState('');
   const selectedDate = dateSelection || today;
   const studentStudyDays = useMemo(() => {
@@ -75,11 +61,6 @@ export function PlannerView({ onOpenWeeklyPlanner, sessionRequest, onSessionRequ
     return studyDaysForDates(dates);
   }, [studyDaysForDates, allDates, selectedDate]);
   const editing = studentStudyDays.find(({ id }) => id === editingId);
-
-  const [newDate, setNewDate] = useState(toIsoDate(new Date()));
-  const [draftSessions, setDraftSessions] = useState<DraftSession[]>(() => [
-    createEmptySession(subjectOptions[0]),
-  ]);
 
   const subjects = [...new Set(['', ...subjectOptions, ...studentStudyDays
     .filter((day) => day.timetable && (allDates || day.date === selectedDate)).map((day) => day.subject)])];
@@ -104,6 +85,7 @@ export function PlannerView({ onOpenWeeklyPlanner, sessionRequest, onSessionRequ
 
   const sessions = filteredDays.filter(({ status }) => status !== 'holiday');
   const visibleDays = sessionFilter === 'all' ? filteredDays : sessions.filter(({ status }) => status === sessionFilter);
+  const movable = visibleDays.filter(({ status }) => status !== 'completed' && status !== 'holiday');
   const complete = sessions.filter(({ status }) => status === 'completed').length;
   const pending = sessions.filter(({ status }) => status === 'pending').length;
 
@@ -122,9 +104,7 @@ export function PlannerView({ onOpenWeeklyPlanner, sessionRequest, onSessionRequ
 
   const defaultSubject = subjectOptions[0] ?? '';
   const openAddModalForDate = useCallback((dateIso: string, subject = defaultSubject) => {
-    setNewDate(dateIso);
-    setDraftSessions([createEmptySession(subject)]);
-    setAddOpen(true);
+    setAddOpen({ date: dateIso, subject });
   }, [defaultSubject]);
 
   useEffect(() => {
@@ -147,40 +127,6 @@ export function PlannerView({ onOpenWeeklyPlanner, sessionRequest, onSessionRequ
       if (request.kind === 'date') openSearchSection('daily-planner');
     }
   });
-
-  const updateDraftSession = (key: string, patch: Partial<DraftSession>) => {
-    setDraftSessions((prev) =>
-      prev.map((s) => (s.key === key ? { ...s, ...patch } : s))
-    );
-  };
-
-  const addAnotherDraftSession = () => {
-    const nextSubject = subjectOptions.length ? subjectOptions[draftSessions.length % subjectOptions.length] : '';
-    setDraftSessions((prev) => [...prev, createEmptySession(nextSubject)]);
-  };
-
-  const removeDraftSession = (key: string) => {
-    setDraftSessions((prev) => (prev.length > 1 ? prev.filter((s) => s.key !== key) : prev));
-  };
-
-  const handleAddStudyDay = (e: React.FormEvent) => {
-    e.preventDefault();
-    const valid = draftSessions.filter((s) => s.topic.trim());
-    if (valid.length === 0) return;
-
-    addStudyDays(
-      valid.map((s) => ({
-        date: newDate,
-        day: getDayName(newDate),
-        subject: s.subject.trim(),
-        topic: s.topic.trim(),
-        isTest: isViewAvailable('tests') && s.isTest,
-        status: 'pending',
-      }))
-    );
-    setDraftSessions([createEmptySession(subjectOptions[0])]);
-    setAddOpen(false);
-  };
 
   return (
     <div id="daily-planner" tabIndex={-1} className="touch-controls space-y-5">
@@ -235,9 +181,15 @@ export function PlannerView({ onOpenWeeklyPlanner, sessionRequest, onSessionRequ
 
       {/* Interactive Chronological Planner Table */}
       <Card className="tracker-panel min-w-0 overflow-hidden">
-        <SectionHeading title="Schedule" icon={CalendarDays}
-          detail={`${visibleDays.length} ${visibleDays.length === 1 ? 'entry' : 'entries'} shown${allDates && visibleDays.some((item) => item.timetable) ? ' · Recurring slots shown for the selected week' : ''}`}
-          className="border-b border-border-subtle px-4 py-3 sm:px-5" />
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border-subtle px-4 py-3 sm:px-5">
+          <SectionHeading title="Schedule" icon={CalendarDays}
+            detail={`${visibleDays.length} ${visibleDays.length === 1 ? 'entry' : 'entries'} shown${allDates && visibleDays.some((item) => item.timetable) ? ' · Recurring slots shown for the selected week' : ''}`} />
+          {movable.length > 1 && <Button type="button" size="sm" variant="outline" className="max-w-full rounded-xl text-left"
+            onClick={() => moveStudyDays(movable.map(({ id }) => id))}>
+            <CalendarArrowDown size={16} className="shrink-0" aria-hidden="true" />
+            <span>Move {movable.length} <span className="max-sm:sr-only">sessions </span>+1 day</span>
+          </Button>}
+        </div>
         {allDates && (
           <div className="tracker-sort-mobile border-b border-[#EDE6D0] bg-[#FAEDCD]/65 text-xs font-bold text-[#6B705C] dark:border-border-subtle dark:bg-bg-elevated dark:text-text-secondary">
             {dateOrderButton}
@@ -297,7 +249,7 @@ export function PlannerView({ onOpenWeeklyPlanner, sessionRequest, onSessionRequ
                       )}
                     >
                       <td role="cell" data-label="Selected day" className="px-4 py-3.5 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                           <div>
                             <p className="text-xs font-bold text-[#2B2D26] dark:text-text-primary">
                               {formatDisplayDate(item.date)}
@@ -313,14 +265,18 @@ export function PlannerView({ onOpenWeeklyPlanner, sessionRequest, onSessionRequ
                               )}
                             </div>
                           </div>
-                          <button
+                          <Button
                             type="button"
+                            size="sm"
+                            variant="outline"
+                            className="rounded-xl px-2.5"
                             onClick={() => openAddModalForDate(item.date)}
+                            aria-label={`Add session on ${formatDisplayDate(item.date)}`}
                             title={`Add another session on ${formatDisplayDate(item.date)}`}
-                            className="rounded-full border border-[#E5DEC9] bg-white p-1 text-[#6B705C] hover:bg-[#E9EDC9] hover:text-[#2B2D26] dark:border-border-subtle dark:bg-bg-elevated dark:text-text-secondary dark:hover:bg-border-subtle dark:hover:text-text-primary transition-colors"
                           >
-                            <Plus className="h-3 w-3" />
-                          </button>
+                            <Plus size={16} aria-hidden="true" />
+                            <span className="planner-inline-add-label">Add session</span>
+                          </Button>
                         </div>
                       </td>
 
@@ -393,7 +349,10 @@ export function PlannerView({ onOpenWeeklyPlanner, sessionRequest, onSessionRequ
                       </td>
 
                       <td role="cell" data-wide className="px-4 py-3.5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
+                        <div className="inline-flex flex-wrap items-center gap-1">
+                          {!isCompleted && !isHoliday && <Button size="sm" variant="outline"
+                            aria-label={`Move to tomorrow: ${item.topic}`} title="Move to tomorrow (+1 day)"
+                            onClick={() => moveStudyDays([item.id])}><CalendarArrowDown size={16} /></Button>}
                           <Button size="sm" variant="outline" aria-label={`Edit ${item.topic}`} onClick={() => setEditingId(item.id)}><Pencil size={16} /> Edit</Button>
                           <button
                             type="button"
@@ -416,122 +375,7 @@ export function PlannerView({ onOpenWeeklyPlanner, sessionRequest, onSessionRequ
       </Card>
 
       {editing && <SessionEditor key={editing.id} item={editing} onClose={() => setEditingId(undefined)} />}
-      {/* Add Manual Study Day Modal (supports multiple entries for the same day) */}
-      <Modal
-        open={addOpen}
-        onClose={() => setAddOpen(false)}
-        title={useCase === 'study' ? 'Add Study Sessions' : 'Add Scheduled Sessions'}
-        subtitle="Schedule one or more sessions for the same day."
-        maxWidthClass="max-w-xl"
-      >
-        <form onSubmit={handleAddStudyDay} className="space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="flex-1 min-w-0 basis-40">
-              <label htmlFor="new-session-date" className="block text-xs font-semibold text-[#2B2D26] mb-1.5 dark:text-text-primary">
-                Date ({getDayName(newDate)})<RequiredMark />
-              </label>
-              <Input
-                type="date"
-                required
-                id="new-session-date"
-                aria-label="Session date"
-                value={newDate}
-                onChange={(e) => setNewDate(e.target.value)}
-              />
-            </div>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={addAnotherDraftSession}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add Another for Same Day
-            </Button>
-          </div>
-
-          <div className="space-y-3 max-h-[48vh] overflow-y-auto pr-1">
-            {draftSessions.map((session, idx) => (
-              <div
-                key={session.key}
-                className="rounded-2xl border border-[#E5DEC9] bg-white p-3.5 space-y-3 dark:bg-bg-elevated dark:border-border-subtle"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B705C] dark:text-text-secondary">
-                    Session #{idx + 1}
-                  </span>
-                  {draftSessions.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => removeDraftSession(session.key)}
-                      className="rounded-lg p-1 text-[#9C4228] hover:bg-[#F8E2DA] dark:text-danger-text"
-                      aria-label="Remove session"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#2B2D26] mb-1 dark:text-text-primary">
-                      {workspaceLabels.category}
-                    </label>
-                    <SubjectSelect
-                      value={session.subject}
-                      onChange={(subject) =>
-                        updateDraftSession(session.key, { subject })
-                      }
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label htmlFor={`session-topic-${session.key}`} className="block text-[11px] font-semibold text-[#2B2D26] mb-1 dark:text-text-primary">
-                      {workspaceLabels.topic}<RequiredMark />
-                    </label>
-                    <Input
-                      required
-                      id={`session-topic-${session.key}`}
-                      value={session.topic}
-                      onChange={(e) =>
-                        updateDraftSession(session.key, { topic: e.target.value })
-                      }
-                      aria-label={workspaceLabels.topic}
-                      placeholder={useCase === 'study' ? 'e.g., Similar triangles' : 'What will you work on?'}
-                    />
-                  </div>
-                </div>
-
-                {isViewAvailable('tests') && <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={session.isTest}
-                    onChange={(e) =>
-                      updateDraftSession(session.key, { isTest: e.target.checked })
-                    }
-                    className="h-4 w-4 accent-[#3A422E]"
-                  />
-                  <span className="text-xs font-semibold text-[#2B2D26] dark:text-text-primary">
-                    {useCase === 'study' ? 'Mark as a test day and sync to Test Tracker' : `Add to ${workspaceLabels.tracker}`}
-                  </span>
-                </label>}
-              </div>
-            ))}
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={() => setAddOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit">
-              <Plus className="h-4 w-4" />
-              Save {draftSessions.length}{' '}
-              {draftSessions.length === 1 ? 'Session' : 'Sessions'} to Planner
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      {addOpen && <AddSessionsModal date={addOpen.date} subject={addOpen.subject} onClose={() => setAddOpen(null)} />}
 
     </div>
   );

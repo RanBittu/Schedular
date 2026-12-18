@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { LocalSignOutContext } from '@/components/auth/SignOutButton';
 import { SchedulerShell } from '@/components/layout/SchedulerShell';
 import { Button } from '@/components/ui/Primitives';
@@ -24,7 +24,18 @@ function readDemo(): SchedulerDatabase | null {
 }
 
 export default function LocalDemo({ renderApp }: { renderApp: (signInExtra: ReactNode) => ReactNode }) {
-  const [db, setDb] = useState(readDemo);
+  const [db, setDbState] = useState(readDemo);
+  const current = useRef(db);
+  const setDb = (next: SchedulerDatabase | null) => {
+    current.current = next;
+    setDbState(next);
+  };
+  const updateDb = useCallback((update: (previous: SchedulerDatabase) => SchedulerDatabase) => {
+    if (!current.current) return;
+    const next = update(current.current);
+    current.current = next;
+    setDbState(next);
+  }, []);
   const { restoreWorkspaceTheme } = useTheme();
   useEffect(() => restoreWorkspaceTheme(db?.theme), [db?.theme, restoreWorkspaceTheme]);
 
@@ -47,7 +58,7 @@ export default function LocalDemo({ renderApp }: { renderApp: (signInExtra: Reac
   if (!db) return renderApp(<Button type="button" variant="outline" className="w-full" onClick={signIn}>Demo Sign-In (Local Testing Only)</Button>);
 
   return <LocalSignOutContext.Provider value={signOut}>
-    <SchedulerProvider workspace={{ db, isolated: true, setDb: (update) => setDb((current) => current && update(current)) }}>
+    <SchedulerProvider workspace={{ db, isolated: true, setDb: updateDb }}>
       <SchedulerShell />
     </SchedulerProvider>
   </LocalSignOutContext.Provider>;

@@ -1,3 +1,4 @@
+import { visibleTodos } from '@/services/recurringTodos';
 import { ArrowUpRight, ListTodo } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { TodoAddForm } from '@/components/todos/TodoAddForm';
@@ -6,8 +7,8 @@ import { HeaderActionButton } from '@/components/ui/HeaderActionButton';
 
 export function DashboardTodoCard() {
   const { activeStudent, db, today, toggleTodo, setActiveView } = useScheduler();
-  const tasks = (db.todos ?? []).filter((task) => task.studentId === activeStudent.id &&
-    (task.date === today || (!task.completed && task.date < today)));
+  const tasks = visibleTodos(db.todos ?? [], today, today).filter((task) => task.studentId === activeStudent.id &&
+    (task.date === today || (!task.seriesId && !task.completed && task.date < today)));
   const completed = tasks.filter((task) => task.completed).length;
 
   return <Card className="space-y-3 p-4 sm:p-5">
