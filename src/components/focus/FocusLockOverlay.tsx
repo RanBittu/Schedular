@@ -1,12 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, Lock, Pause, Play, ShieldCheck } from 'lucide-react';
 import { Button, Modal } from '@/components/ui/Primitives';
-import { GIVE_UP_REASONS, STRICT_GRACE_SECONDS } from '@/services/pwaFocusLock';
+import { GIVE_UP_REASONS } from '@/services/pwaFocusLock';
 import type { FocusLockMode } from '@/types/scheduler';
 import { cn } from '@/utils/cn';
 import { HoldToGiveUpButton } from './HoldToGiveUpButton';
 
 interface FocusLockOverlayProps {
+  grace: number;
+  noPause: boolean;
+  cycleLabel?: string;
   subject: string;
   subtitle?: string;
   lockMode: FocusLockMode;
@@ -28,7 +31,7 @@ interface FocusLockOverlayProps {
  * Full-viewport immersive Focus Lock screen for installed Mobile PWAs.
  */
 export function FocusLockOverlay({
-  subject,
+  grace, noPause, cycleLabel, subject,
   subtitle,
   lockMode,
   avoidedDistractions,
@@ -63,7 +66,7 @@ export function FocusLockOverlay({
       <header className="mx-auto flex w-full max-w-md flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-success-bg px-3 py-1 text-xs font-bold text-success-text">
           {lockMode === 'strict' ? <Lock size={13} aria-hidden="true" /> : <ShieldCheck size={13} aria-hidden="true" />}
-          {lockMode === 'strict' ? `Strict Regain · ${STRICT_GRACE_SECONDS}s grace` : 'Accountability Lock'}
+          {lockMode === 'strict' ? `Strict · ${grace}s grace` : 'Accountability Lock'}
         </span>
         <span className="rounded-full border border-border-subtle bg-bg-card px-3 py-1 text-xs font-semibold tabular-nums text-text-secondary">
           {distractionCount} {distractionCount === 1 ? 'switch' : 'switches'}
@@ -71,12 +74,13 @@ export function FocusLockOverlay({
         </span>
       </header>
 
-      <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center py-4 text-center">
+      <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center py-4 text-center [overflow-wrap:anywhere]">
         <p className="text-xs font-bold uppercase tracking-widest text-text-secondary">
           {subject || 'Uncategorized'}
         </p>
         {subtitle && <p className="mt-0.5 text-sm font-semibold text-text-primary">{subtitle}</p>}
 
+        {cycleLabel && <p className="mt-1 text-sm font-bold">{cycleLabel}</p>}
         {warning && (
           <div
             role="alert"
@@ -98,7 +102,7 @@ export function FocusLockOverlay({
               </p>
               <p
                 role="timer"
-                className="mt-1 text-[clamp(1.6rem,9vw,3rem)] font-extrabold tracking-tight tabular-nums text-text-primary"
+                className="mt-1 text-[clamp(1.35rem,min(9vw,7.7dvh),2.75rem)] font-extrabold tracking-tight tabular-nums text-text-primary"
               >
                 {formattedTime}
               </p>
@@ -114,7 +118,7 @@ export function FocusLockOverlay({
               {avoidedDistractions.map((tag) => (
                 <span
                   key={tag}
-                  className="rounded-full border border-border-subtle bg-bg-card px-2.5 py-0.5 text-xs font-semibold text-text-primary"
+                  className="max-w-full break-all rounded-full border border-border-subtle bg-bg-card px-2.5 py-0.5 text-xs font-semibold text-text-primary"
                 >
                   {tag}
                 </span>
@@ -125,14 +129,14 @@ export function FocusLockOverlay({
       </div>
 
       <footer className="mx-auto flex w-full max-w-md flex-col items-center gap-4 pt-2">
-        <button
+        {noPause && running ? <p className="text-sm font-semibold">No pauses during Strict work</p> : <button
           type="button"
           onClick={onTogglePause}
           className="inline-flex h-14 min-w-44 items-center justify-center gap-2 rounded-full bg-[#3A422E] px-6 text-sm font-bold text-[#FEFAE0] shadow-sm transition hover:bg-[#2B2D26] dark:bg-accent-primary dark:text-bg-main"
         >
           {running ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
           {running ? 'Pause' : 'Resume'}
-        </button>
+        </button>}
 
         <HoldToGiveUpButton onComplete={onOpenGiveUp} />
       </footer>

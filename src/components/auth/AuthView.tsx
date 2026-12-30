@@ -16,8 +16,8 @@ const authErrors: Record<string, string> = {
   email_not_confirmed: 'Verify your email using the link in your inbox, then log in again.',
   over_email_send_rate_limit: 'Too many verification emails were requested. Wait a few minutes and try again.',
   over_request_rate_limit: 'Too many attempts. Wait a few minutes and try again.',
-  email_address_not_authorized: 'Email verification is unavailable for this address. Contact Scheduler support.',
-  email_provider_disabled: 'Email sign-in is currently unavailable. Contact Scheduler support.',
+  email_address_not_authorized: 'Email verification is unavailable for this address. Contact Scheduler.ai support.',
+  email_provider_disabled: 'Email sign-in is currently unavailable. Contact Scheduler.ai support.',
   signup_disabled: 'Email registration is currently unavailable.',
 };
 
@@ -31,14 +31,14 @@ function authErrorMessage(failure: unknown, confirmation = false) {
   if (failure instanceof Error) {
     if (code === 'weak_password') return failure.message;
     if (confirmation && 'status' in failure && failure.status === 500) {
-      return 'Scheduler could not send a verification email. Try again later or contact support.';
+      return 'Scheduler.ai could not send a verification email. Try again later or contact support.';
     }
     if (failure.name === 'AuthRetryableFetchError' || failure instanceof TypeError) {
-      return 'Could not connect to Scheduler. Check your internet connection and try again.';
+      return 'Could not connect to Scheduler.ai. Check your internet connection and try again.';
     }
-    if (/sending.*email|smtp/i.test(failure.message)) return 'Scheduler could not send a verification email. Try again later or contact support.';
+    if (/sending.*email|smtp/i.test(failure.message)) return 'Scheduler.ai could not send a verification email. Try again later or contact support.';
   }
-  return 'Sign-in could not be completed. Try again or contact Scheduler support.';
+  return 'Sign-in could not be completed. Try again or contact Scheduler.ai support.';
 }
 
 export function AuthView({ initiallyCreating = false, signInExtra }: { initiallyCreating?: boolean; signInExtra?: ReactNode }) {
@@ -164,7 +164,7 @@ export function AuthView({ initiallyCreating = false, signInExtra }: { initially
       <Card className="w-full max-w-md space-y-5 p-6 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex items-center gap-2 text-sm font-bold">
-            <SchedulerLogo size={26} /> Scheduler
+            <SchedulerLogo size={26} /> Scheduler.ai
           </div>
           <HomeLink />
         </div>
@@ -185,7 +185,7 @@ export function AuthView({ initiallyCreating = false, signInExtra }: { initially
             </Button>
           </form>
           <button type="button" className="text-sm font-semibold text-text-secondary underline" disabled={pending} onClick={() => { setCreate(!create); setPassword(''); setError(''); setMessage(''); setResendEmail(''); }}>
-            {create ? 'Already have an account? Log in' : 'New to Scheduler? Create an account'}
+            {create ? 'Already have an account? Log in' : 'New to Scheduler.ai? Create an account'}
           </button>
         </> : <a className="block text-sm font-semibold underline" href="/app?local=1">Open local workspace</a>}
         {signInExtra}

@@ -18,6 +18,12 @@ export function DurationFields({ value, onChange, label = 'Session length', disa
             }} />
         </label>)}
       </div>
+      <div className="mt-2 grid grid-cols-4 gap-1">
+        {[15, 25, 45, 60].map(minutes => <button type="button" key={minutes} aria-pressed={value === minutes * 60}
+          className="min-h-11 rounded-xl bg-bg-elevated text-sm font-semibold aria-pressed:bg-success-bg aria-pressed:text-success-text"
+          onClick={() => onChange(minutes * 60)}>{minutes}m</button>)}
+      </div>
+      {!value && <p role="status" className="mt-1 text-xs text-danger-text">Enter at least one second.</p>}
     </fieldset>
   );
 }

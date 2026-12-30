@@ -1,11 +1,12 @@
 import type { SchedulerDatabase } from '@/types/scheduler';
 import { isIsoCalendarDate } from '@/utils/dateUtils';
+import { validGrace } from './pwaFocusLock';
 import { validRecurrence } from './recurringTodos';
 import { maxProfilesPerAccount, workspaceSettings } from './workspaceDefaults';
 
 type RecordValue = Record<string, unknown>;
 type Validator = (value: unknown) => boolean;
-const invalidBackup = 'Choose a valid Scheduler workspace backup (JSON).';
+const invalidBackup = 'Choose a valid Scheduler.ai workspace backup (JSON).';
 const record = (value: unknown): value is RecordValue =>
   Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const string: Validator = (value) => typeof value === 'string';
@@ -45,7 +46,7 @@ const tests = entries(shape({ studentId: id, date, subject: string, title: strin
   studyDayId: optional(id), revisionPlanId: optional(id), syllabusChapterIds: optional(list(id)),
   notes: optional(string), kind: optional(oneOf('review')), priority: optional(priority), gradedAt: optional(string),
 }));
-const rows = entries(shape({ start: string, end: string, slots: dictionary(shape({
+const rows = entries(shape({ position: optional(number), start: string, end: string, slots: dictionary(shape({
   label: optional(string), activityLabel: optional(string), topic: optional(string), notes: optional(string), color: optional(string),
   kind: optional(string), subjectId: optional(id), priority: optional(priority), syllabusSelection: optional(syllabusLink),
 })) }));
@@ -80,6 +81,7 @@ const settings = shape({
   pomodoroMinutes: number, deepWorkMinutes: number, pomodoroSeconds: optional(number), focusRingtoneSeconds: optional(number),
   todoRollover: optional(bool), pomodoroCycle: optional(bool), browserNotifications: optional(bool),
   shortBreakMinutes: optional(number), longBreakMinutes: optional(number), sessionsPerLongBreak: optional(number),
+  focusMuted: optional(bool), focusGraceSeconds: optional(validGrace), focusNoPause: optional(bool),
   focusLockDefaultEnabled: optional(bool), focusLockDefaultMode: optional(oneOf('accountability', 'strict')),
 });
 const workspace = shape({

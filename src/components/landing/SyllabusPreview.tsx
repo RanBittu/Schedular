@@ -32,7 +32,7 @@ export function SyllabusPreview() {
 
   return <section className="lp-syllabus-demo" aria-label="Sample syllabus checklist">
     <div className="lp-syllabus-demo-top">
-      <span><BookOpenCheck size={17} aria-hidden="true" /> Sample checklist</span>
+      <span><BookOpenCheck size={17} aria-hidden="true" /> Try the checklist</span>
       <label className="lp-syllabus-demo-picker">
         <span className="sr-only">Sample syllabus</span>
         <select value={selected.id} onChange={(event) => setSelectedId(event.target.value)}>
@@ -44,7 +44,7 @@ export function SyllabusPreview() {
     <div className="lp-syllabus-demo-progress">
       <div>
         <span>Syllabus readiness</span>
-        <output aria-live="polite">{completed.length} of {total} complete</output>
+        <output aria-live="polite">{completed.length} / {total} · {Math.round(completed.length * 100 / total)}%</output>
       </div>
       <progress aria-label="Sample syllabus completion" max={total} value={completed.length} />
     </div>

@@ -1,5 +1,5 @@
 const retiredCredentialKeys = ['scheduler_gemini_key_v1', 'scheduler_custom_ai_key_v1'];
-const accountKeys = ['scheduler_pending_v1', 'scheduler_workspace_cache_v1', 'scheduler_local_import_v1'];
+const accountKeys = ['scheduler-focus-v1', 'scheduler_pending_v1', 'scheduler_workspace_cache_v1', 'scheduler_local_import_v1'];
 
 function matchesCacheKey(key: string, prefix: string) {
   return key === prefix || key.startsWith(prefix + ':');

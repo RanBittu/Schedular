@@ -114,7 +114,7 @@ export function buildWorkspaceSearch(workspace: SearchWorkspace, isDark: boolean
   section('settings', 'workspace-profile', 'Workspace & profile', 'workspace type account profile class exam');
   section('settings', 'workspace-categories', 'Manage ' + labels.categories.toLowerCase(), 'subjects projects categories add edit color');
   section('settings', 'workspace-features', 'Workspace features', 'enable disable hide tools daily planner to do timetable syllabus focus timer attendance tests');
-  section('settings', 'planner-preferences', 'Preferences', 'appearance theme dark light default focus duration ringtone task rollover target test score pomodoro cycle breaks browser notifications');
+  section('settings', 'planner-preferences', 'Preferences', 'appearance theme dark light default focus duration ringtone mute sound strict grace pause accountability lock task rollover target test score pomodoro cycle breaks browser notifications');
   section('settings', 'account-sync', 'Account & sync', 'cloud status');
   section('settings', 'account-exports', 'Backups & exports', 'export import workspace JSON backup calendar ics');
   if (signedIn) section('settings', 'account-sync-now', 'Sync now', 'retry cloud sync');

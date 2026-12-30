@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { Input, Select } from '@/components/ui/Primitives';
 import { pomodoroPreferences } from '@/services/focusTime';
-import { STRICT_GRACE_SECONDS, useIsMobilePwa } from '@/services/pwaFocusLock';
+import { graceOptions, STRICT_GRACE_SECONDS, useIsMobilePwa } from '@/services/pwaFocusLock';
 import type { FocusLockMode } from '@/types/scheduler';
 
 const breakFields = [
@@ -80,6 +80,11 @@ export function FocusPreferences() {
         </button>}
       {notice && <p className="mt-2 text-sm text-text-secondary" role="status">{notice}</p>}
     </div>
+    <label className="settings-row settings-feature">
+      <span><strong>Mute completion sound</strong><span className="settings-detail">Silence timer and break tones. Browser notifications stay independent.</span></span>
+      <input type="checkbox" role="switch" checked={!!db.settings.focusMuted}
+        onChange={event => updateSettings({ focusMuted: event.target.checked })} />
+    </label>
     {isMobilePwa && (
       <div className="settings-row block">
         <label className="settings-feature flex items-center justify-between gap-3">
@@ -104,9 +109,21 @@ export function FocusPreferences() {
             onChange={(event) => updateSettings({ focusLockDefaultMode: event.target.value as FocusLockMode })}
           >
             <option value="accountability">Accountability (counts switches and warns on return)</option>
-            <option value="strict">Strict Regain ({STRICT_GRACE_SECONDS}s return grace, else Interrupted)</option>
+            <option value="strict">Strict</option>
           </Select>
         </label>
+        <label className="mt-3 block text-sm font-semibold">Strict return grace
+          <Select className="mt-1" value={db.settings.focusGraceSeconds ?? STRICT_GRACE_SECONDS}
+            onChange={event => updateSettings({ focusGraceSeconds: graceOptions[event.target.selectedIndex] })}>
+            {graceOptions.map(seconds => <option key={seconds} value={seconds}>{seconds} seconds</option>)}
+          </Select>
+        </label>
+        <label className="settings-feature mt-3 flex min-h-11 items-center justify-between gap-3">
+          <strong>No pauses during Strict work sessions</strong>
+          <input type="checkbox" role="switch" checked={!!db.settings.focusNoPause}
+            onChange={event => updateSettings({ focusNoPause: event.target.checked })} />
+        </label>
+        <p className="settings-detail">Changes apply to new cycles and sessions. Scheduler.ai can detect departures and send reminders. Blocking other apps requires a native app with OS permissions.</p>
       </div>
     )}
   </>;

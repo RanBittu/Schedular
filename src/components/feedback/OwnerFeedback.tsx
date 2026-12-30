@@ -27,7 +27,7 @@ export function OwnerFeedback() {
     <main className="min-h-dvh bg-bg-main px-3 py-5 text-text-primary sm:p-8">
       <div className="mx-auto max-w-4xl space-y-5">
         <header className="flex flex-wrap items-center justify-between gap-2">
-          <a href="/" className="inline-flex items-center gap-2 font-bold"><SchedulerLogo size={32} />Scheduler</a>
+          <a href="/" className="inline-flex items-center gap-2 font-bold"><SchedulerLogo size={32} />Scheduler.ai</a>
           <div className="flex flex-wrap gap-2"><HomeLink /><SignOutButton /></div>
         </header>
         {account ? <FeedbackInbox key={account.session.user.id} client={account.client} /> : <OwnerSignIn />}
@@ -62,7 +62,7 @@ function OwnerSignIn() {
     <Card className="mx-auto max-w-md space-y-4 p-5 sm:p-7">
       <div>
         <h1 className="text-2xl font-extrabold">Owner sign-in</h1>
-        <p className="mt-1 text-sm text-text-secondary">Sign in with an authorized Scheduler account to review feedback.</p>
+        <p className="mt-1 text-sm text-text-secondary">Sign in with an authorized Scheduler.ai account to review feedback.</p>
       </div>
       <form className="space-y-3" onSubmit={(event) => void signIn(event)}>
         <fieldset disabled={!supabase || pending} className="space-y-3">

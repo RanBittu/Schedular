@@ -225,7 +225,7 @@ export function WeeklyPlannerModal({ open, onClose, onAddSession, onOpenDate, on
 
                     <button type="button" onClick={() => onOpenSession(item)}
                       aria-label={`Open ${item.topic} for ${col.shortDate}`}
-                      className="block w-full break-words text-left text-sm font-semibold leading-snug hover:underline after:absolute after:inset-0 after:rounded-2xl xl:text-xs">
+                      className="block w-full max-lg:min-h-11 break-words text-left text-sm font-semibold leading-snug hover:underline after:absolute after:inset-0 after:rounded-2xl xl:text-xs">
                       {item.topic}
                     </button>
 

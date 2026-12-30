@@ -17,7 +17,7 @@ export function WeekDayPicker({ days, selectedDate, onSelect }: WeekDayPickerPro
 
   return (
     <>
-      <div role="group" aria-label="Day of the week" className="grid w-full grid-cols-7 gap-1 sm:gap-2 lg:hidden">
+      <div role="group" aria-label="Day of the week" className="grid w-full grid-cols-[repeat(auto-fit,minmax(44px,1fr))] gap-0.5 min-[400px]:gap-1 sm:grid-cols-7 sm:gap-2 lg:hidden">
         {days.map(({ iso, isToday, items }, index) => (
           <button key={iso} type="button" aria-label={options[index].label}
             aria-pressed={iso === selectedDate} aria-current={isToday ? 'date' : undefined}

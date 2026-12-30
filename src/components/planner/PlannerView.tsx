@@ -1,3 +1,4 @@
+import { AiAddButton } from '@/components/ai/AiDrafts';
 import { AddSessionsModal } from './AddSessionsModal';
 import { openSearchSection, useSearchRequest } from '@/components/layout/searchNavigation';
 import { SectionHeading } from '@/components/ui/SectionHeading';
@@ -142,6 +143,7 @@ export function PlannerView({ onOpenWeeklyPlanner, sessionRequest, onSessionRequ
         </div>
 
         <QuickActions>
+          <AiAddButton dump />
           <Button variant="secondary" onClick={onOpenWeeklyPlanner}>
             Weekly Planner
           </Button>
@@ -221,7 +223,10 @@ export function PlannerView({ onOpenWeeklyPlanner, sessionRequest, onSessionRequ
               {visibleDays.length === 0 ? (
                 <tr role="row">
                   <td role="cell" colSpan={reviewEnabled ? 7 : 6} className="px-6 py-12 text-center text-sm text-[#6B705C] dark:text-text-secondary">
-                    {allDates || sessionFilter !== 'all' ? 'No sessions match these filters.' : `Nothing is scheduled for ${formatDisplayDate(selectedDate)}. Add a session or choose another day.`}
+                    {localSearch || subjectFilter || sessionFilter !== 'all' ? <>No sessions match these filters.
+                      <Button type="button" variant="outline" size="sm" className="mx-auto mt-2 flex"
+                        onClick={() => { setLocalSearch(''); setSubjectFilter(''); setSessionFilter('all'); }}>Clear filters</Button>
+                    </> : allDates ? 'No sessions yet. Add a session to start planning.' : `Nothing is scheduled for ${formatDisplayDate(selectedDate)}. Add a session or choose another day.`}
                   </td>
                 </tr>
               ) : (

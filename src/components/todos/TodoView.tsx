@@ -90,8 +90,9 @@ export function TodoView() {
           </Button>}
         </div>
         {visibleTasks.length === 0 ? (
-          <p className="flex items-center justify-center gap-2 rounded-xl bg-bg-elevated p-8 text-sm text-text-secondary">
+          <p className="flex flex-wrap items-center justify-center gap-2 rounded-xl bg-bg-elevated p-5 text-sm text-text-secondary">
             <ListTodo size={18} /> {taskFilter !== 'all' ? 'No tasks match this filter.' : 'No tasks for this date.'}
+            {taskFilter !== 'all' && <Button type="button" size="sm" variant="outline" onClick={() => setTaskFilter('all')}>Clear filter</Button>}
           </p>
         ) : (
           <ul className="divide-y divide-border-subtle">

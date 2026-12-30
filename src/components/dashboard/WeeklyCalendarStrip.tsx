@@ -147,7 +147,7 @@ export function WeeklyCalendarStrip({ onOpenWeeklyPlanner, onAddSession, onOpenS
 
                     <button type="button" onClick={() => onOpenSession(item)}
                       aria-label={`Open ${item.topic} for ${formatShortDate(slot.iso)}`}
-                      className="block w-full text-left text-sm font-semibold leading-snug hover:underline after:absolute after:inset-0 after:rounded-xl xl:text-[11px]">
+                      className="block w-full max-lg:min-h-11 text-left text-sm font-semibold leading-snug hover:underline after:absolute after:inset-0 after:rounded-xl xl:text-[11px]">
                       <span className="block break-words xl:line-clamp-2">
                         {item.topic}
                       </span>

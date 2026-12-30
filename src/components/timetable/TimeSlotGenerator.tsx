@@ -13,6 +13,7 @@ export function TimeSlotGenerator({ rows, validateSetup, onGenerate }: {
   const [end, setEnd] = useState('15:00');
   const [duration, setDuration] = useState('50');
   const [gap, setGap] = useState('10');
+  const [includeOverlaps, setIncludeOverlaps] = useState(false);
   const [addedIds, setAddedIds] = useState<string[]>([]);
   const headingId = useId();
   const previewId = useId();
@@ -25,7 +26,7 @@ export function TimeSlotGenerator({ rows, validateSetup, onGenerate }: {
   const generated = validRange && validDuration && validGap
     ? generateTimeRows({ start, end }, durationMinutes, gapMinutes)
     : [];
-  const available = availableTimeRows(generated, rows);
+  const available = includeOverlaps ? generated : availableTimeRows(generated, rows);
   const skipped = generated.length - available.length;
   const [first] = available;
   const last = available[available.length - 1];
@@ -52,6 +53,7 @@ export function TimeSlotGenerator({ rows, validateSetup, onGenerate }: {
         if (!available.length || !validateSetup()) return;
         const newRows = available.map((time) => ({ ...time, id: crypto.randomUUID(), slots: {} }));
         onGenerate(newRows);
+        setIncludeOverlaps(false);
         setAddedIds(newRows.map(({ id }) => id));
       }}>
         <div className="grid grid-cols-2 gap-3">
@@ -73,6 +75,10 @@ export function TimeSlotGenerator({ rows, validateSetup, onGenerate }: {
           </label>
         </div>
 
+        {rows.length > 0 && <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={includeOverlaps} onChange={(event) => setIncludeOverlaps(event.target.checked)} />
+          Include times that overlap existing rows
+        </label>}
         <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
           <div id={previewId} role="status" className="min-w-0 text-sm tabular-nums">
             {error ? <p className="text-danger-text">{error}</p> : added > 0 && !first ? (

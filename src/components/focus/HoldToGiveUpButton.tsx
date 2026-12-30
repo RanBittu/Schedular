@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { LockOpen } from 'lucide-react';
-import { GIVE_UP_HOLD_MS } from '@/services/pwaFocusLock';
+import { GIVE_UP_HOLD_MS, pulse } from '@/services/pwaFocusLock';
 import { cn } from '@/utils/cn';
 
 interface HoldToGiveUpButtonProps {
@@ -55,11 +55,16 @@ export function HoldToGiveUpButton({ onComplete, disabled }: HoldToGiveUpButtonP
     setHolding(true);
     setStatusText('Holding to give up. Keep holding for 3 seconds.');
 
+    let stage = 0;
     const tick = (now: number) => {
       if (holdStartRef.current === null) return;
       const elapsed = now - holdStartRef.current;
       const ratio = Math.min(1, elapsed / GIVE_UP_HOLD_MS);
       setProgress(ratio * 100);
+      if (Math.floor(ratio * 3) > stage) {
+        stage = Math.floor(ratio * 3);
+        pulse(stage === 3 ? 45 : 12);
+      }
       if (ratio >= 1) {
         completedRef.current = true;
         holdStartRef.current = null;

@@ -1,3 +1,6 @@
+import type { AiDraft } from '@/services/schedulerAi';
+import { checkpointKey, saveCheckpoint } from '@/services/focusRecovery';
+import { useAccount } from './AccountContext';
 import type { CloudSyncState } from './useCloudWorkspace';
 import type { RevisionItem, RevisionLink, RevisionPlan, RevisionRound } from '@/types/revision';
 import { revisionSchedule } from '@/services/revision';
@@ -86,6 +89,7 @@ interface SchedulerContextValue {
   studentFocusSessions: FocusSession[];
   plannerModes: PlannerMode[];
   setPlannerModes: (modes: PlannerMode[]) => void;
+  applyAiDrafts: (rows: AiDraft[]) => void;
   addTodo: (todo: Omit<TodoItem, 'id' | 'studentId' | 'completed' | 'date'>) => void;
   updateTodo: (id: string, input: TodoFields) => boolean;
   updateStudyDay: (id: string, input: SessionFields) => boolean;
@@ -95,7 +99,7 @@ interface SchedulerContextValue {
   deleteTodo: (id: string) => void;
   moveTodos: (ids: string[]) => void;
   moveStudyDays: (ids: string[]) => void;
-  undoNotice?: { message: string; undo: () => void };
+  undoNotice?: { sequence: number; message: string; undo: () => void };
   dismissUndo: () => void;
   workspaceGeneration: number;
   restoreWorkspace: (data: SchedulerDatabase) => boolean;
@@ -246,6 +250,9 @@ interface WorkspaceState {
 
 export function SchedulerProvider({ children, workspace }: { children: React.ReactNode; workspace: WorkspaceState }) {
   const { db, setDb } = workspace;
+  const account = useAccount();
+  const clearTimer = (profile: StudentProfile) => saveCheckpoint(checkpointKey(account?.session.user.id, profile.id));
+  const undoSequence = useRef(0);
   const [undoNotice, setUndoNotice] = useState<SchedulerContextValue['undoNotice']>();
   const latestUndo = useRef<SchedulerContextValue['undoNotice']>();
   const undoTimeout = useRef<number>();
@@ -265,7 +272,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     });
     if (!inverse || !message) return;
     const revert = inverse;
-    const notice = { message, undo: () => {
+    const notice = { sequence: ++undoSequence.current, message, undo: () => {
       if (notice !== latestUndo.current) return;
       dismissUndo();
       setDb(revert);
@@ -280,6 +287,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     if (workspace.replaceDb && !workspace.replaceDb(data)) return false;
     if (!workspace.replaceDb) setDb(() => data);
     dismissUndo();
+    db.students.forEach(clearTimer);
     setWorkspaceGeneration((generation) => generation + 1);
     setFocusRequest(undefined);
     setActiveView('dashboard');
@@ -371,7 +379,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   const saveRevisionPlan = (plan: RevisionPlan, items: RevisionItem[], original?: { plan: RevisionPlan; items: RevisionItem[] }) => {
     if (useCase !== 'study' || plan.studentId !== activeStudent.id || !plan.name.trim()
       || !isIsoCalendarDate(plan.startDate) || !isIsoCalendarDate(plan.endDate) || plan.startDate > plan.endDate) return;
-    setDb((previous) => {
+    applyChange('Revision plan saved', (previous) => {
       const plans = previous.revisionPlans ?? [];
       const existing = plans.find(({ id }) => id === plan.id);
       if ((original && (!existing || !ownsRevision(previous, plan.id) || existing.archived)) || (!original && existing)) return previous;
@@ -564,6 +572,31 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
     if ((activeView === 'planner' || activeView === 'todos') && !modes.includes(activeView)) {
       setActiveView('dashboard');
     }
+  };
+
+  const applyAiDrafts = (rows: AiDraft[]) => {
+    const sessions: StudyDayItem[] = [];
+    const tasks: TodoItem[] = [];
+    const tests: TestRecord[] = [];
+    for (const row of rows) {
+      const { date, kind, priority } = row;
+      const title = plainText(row.title);
+      const subject = plainText(row.subject);
+      if (!row.selected || !title || !subject || !isIsoCalendarDate(date)
+        || !isViewAvailable(kind === 'sessions' ? 'planner' : kind)) continue;
+      const base = { id: crypto.randomUUID(), studentId: activeStudent.id, date, subject };
+      if (kind === 'sessions') sessions.push({ ...base, topic: title, day: getDayName(date),
+        source: 'manual', status: 'pending', isTest: false });
+      else if (kind === 'todos') tasks.push({ ...base, title, priority, dueDate: date, completed: false,
+        date: date < today && db.settings.todoRollover !== false ? today : date });
+      else tests.push({ ...base, title, priority, kind: isReviewUseCase(useCase) ? 'review' : undefined,
+        marksObtained: null, maxMarks: null, status: 'pending', source: 'manual' });
+    }
+    if (!sessions.length && !tasks.length && !tests.length) return;
+    applyChange('Selected items added', previous => ({
+      ...previous, studyDays: [...previous.studyDays, ...sessions],
+      todos: [...(previous.todos ?? []), ...tasks], tests: [...previous.tests, ...tests],
+    }));
   };
 
   const addTodo = (input: Omit<TodoItem, 'id' | 'studentId' | 'completed' | 'date'>) => {
@@ -811,6 +844,8 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   };
 
   const removeStudent = (studentId: string) => {
+    const removed = db.students.find(profile => profile.id === studentId);
+    if (removed && db.students.length > 1) clearTimer(removed);
     dismissUndo();
     setDb((prev) => {
       if (prev.students.length <= 1) return prev;
@@ -1356,7 +1391,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
         studentFocusSessions,
         plannerModes,
         setPlannerModes,
-        addTodo, updateTodo, updateStudyDay, updateTest, updateArchive,
+        applyAiDrafts, addTodo, updateTodo, updateStudyDay, updateTest, updateArchive,
         moveTodos, moveStudyDays, undoNotice, dismissUndo, workspaceGeneration, restoreWorkspace,
         toggleTodo,
         deleteTodo,
@@ -1388,7 +1423,10 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
         updateTimetable,
         updateSettings,
         isolated: workspace.isolated,
-        resetAllData: workspace.resetAllData,
+        resetAllData: workspace.resetAllData && (() => {
+          db.students.forEach(clearTimer);
+          workspace.resetAllData?.();
+        }),
         cloudStatus: workspace.status,
         cloudSyncState: workspace.syncState,
         retryCloudSync: workspace.retry,

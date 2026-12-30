@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import { Readable } from 'node:stream';
 import { fetchGitHubCommits, type GitHubCommit } from './src/services/githubCommits';
+import { forwardAi } from './supabase/functions/_shared/openrouter';
 import { forwardSchedule, geminiModelHeader } from './supabase/functions/_shared/gemini';
 
 function isPublicSupabaseKey(key: string) {
@@ -80,6 +81,8 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
     envPrefix: [],
     define: {
       __SCHEDULER_DEV_SERVER__: JSON.stringify(command === 'serve' && !isPreview),
+      __SCHEDULER_LOCAL_AI__: JSON.stringify(command === 'serve' && !isPreview &&
+        loadEnv(mode, process.cwd(), 'SCHEDULER_ENABLE_AI').SCHEDULER_ENABLE_AI === 'true'),
       __SCHEDULER_VERSION__: JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version),
       __SCHEDULER_COMMIT_SNAPSHOT__: JSON.stringify(snapshot),
       'import.meta.env.VITE_GITHUB_OWNER': JSON.stringify(owner),
@@ -128,43 +131,48 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
       {
         name: 'schedule-import',
         configureServer(server) {
-          if (loadEnv(mode, process.cwd(), 'SCHEDULER_ENABLE_SCHEDULE_IMPORT').SCHEDULER_ENABLE_SCHEDULE_IMPORT !== 'true') return;
+          const secrets = loadEnv(mode, process.cwd(), ['SCHEDULER_ENABLE_', 'OPENROUTER_']);
           const geminiKey = loadEnv(mode, process.cwd(), 'GEMINI_API_KEY').GEMINI_API_KEY?.trim();
-          server.middlewares.use('/api/schedule-import', async (incoming, outgoing) => {
-            const clientAddress = incoming.socket.remoteAddress ?? '';
-            const origin = incoming.headers.origin;
-            const host = incoming.headers.host ?? '';
-            const loopbackHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host);
-            if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(clientAddress) ||
-                !loopbackHost || incoming.headers['sec-fetch-site'] === 'cross-site' ||
-                (origin && origin !== `http://${host}` && origin !== `https://${host}`)) {
-              outgoing.writeHead(403, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-              outgoing.end(JSON.stringify({ error: 'Use localhost to import timetables in development.' }));
-              return;
-            }
+          for (const route of ['/api/scheduler-ai', '/api/schedule-import']) {
+            const ai = route === '/api/scheduler-ai';
+            if (!ai && secrets.SCHEDULER_ENABLE_SCHEDULE_IMPORT !== 'true') continue;
+            server.middlewares.use(route, async (incoming, outgoing) => {
+              const clientAddress = incoming.socket.remoteAddress ?? '';
+              const origin = incoming.headers.origin;
+              const host = incoming.headers.host ?? '';
+              const loopbackHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host);
+              if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(clientAddress) ||
+                  !loopbackHost || incoming.headers['sec-fetch-site'] === 'cross-site' ||
+                  (origin && origin !== `http://${host}` && origin !== `https://${host}`)) {
+                outgoing.writeHead(403, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+                outgoing.end(JSON.stringify({ error: 'Use localhost for AI requests in development.' }));
+                return;
+              }
 
-            const controller = new AbortController();
-            outgoing.once('close', () => controller.abort());
-            try {
-              const method = incoming.method ?? 'GET';
-              const headers = new Headers({ 'Content-Type': incoming.headers['content-type'] ?? '' });
-              const model = incoming.headers[geminiModelHeader];
-              if (typeof model === 'string') headers.set(geminiModelHeader, model);
-              if (incoming.headers['content-length']) headers.set('Content-Length', incoming.headers['content-length']);
-              const response = await forwardSchedule(new Request('http://localhost/api/schedule-import', {
-                method,
-                headers,
-                ...(method === 'POST' ? { body: Readable.toWeb(incoming), duplex: 'half' } : {}),
-                signal: controller.signal,
-              }), geminiKey);
-              outgoing.writeHead(response.status, Object.fromEntries(response.headers));
-              outgoing.end(await response.text());
-            } catch {
-              if (controller.signal.aborted) return;
-              outgoing.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-              outgoing.end(JSON.stringify({ error: 'Could not process the timetable.' }));
-            }
-          });
+              const controller = new AbortController();
+              outgoing.once('close', () => controller.abort());
+              try {
+                const method = incoming.method ?? 'GET';
+                const headers = new Headers({ 'Content-Type': incoming.headers['content-type'] ?? '' });
+                const model = incoming.headers[geminiModelHeader];
+                if (!ai && typeof model === 'string') headers.set(geminiModelHeader, model);
+                if (incoming.headers['content-length']) headers.set('Content-Length', incoming.headers['content-length']);
+                const request = new Request('http://localhost' + route + new URL(incoming.url ?? '/', 'http://localhost').search, {
+                  method,
+                  headers,
+                  ...(method === 'POST' ? { body: Readable.toWeb(incoming), duplex: 'half' } : {}),
+                  signal: controller.signal,
+                });
+                const response = ai ? await forwardAi(request, name => secrets[name]) : await forwardSchedule(request, geminiKey);
+                outgoing.writeHead(response.status, Object.fromEntries(response.headers));
+                outgoing.end(await response.text());
+              } catch {
+                if (controller.signal.aborted) return;
+                outgoing.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+                outgoing.end(JSON.stringify({ error: 'Could not process this request.' }));
+              }
+            });
+          }
         },
       },
     ],

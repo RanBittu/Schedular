@@ -6,13 +6,14 @@ import {
   loadCustomDistractionTags,
   MAX_CUSTOM_TAGS,
   saveCustomDistractionTags,
-  STRICT_GRACE_SECONDS,
 } from '@/services/pwaFocusLock';
 import type { FocusLockMode } from '@/types/scheduler';
 import { plainText } from '@/utils/plainText';
 import { cn } from '@/utils/cn';
 
 interface FocusLockSetupProps {
+  grace: number;
+  noPause: boolean;
   enabled: boolean;
   onEnabledChange: (enabled: boolean) => void;
   lockMode: FocusLockMode;
@@ -34,8 +35,8 @@ const modeOptions: Array<{
   },
   {
     id: 'strict',
-    label: 'Strict Regain',
-    description: `${STRICT_GRACE_SECONDS}s grace period if you leave; exceeding it marks the session Interrupted.`,
+    label: 'Strict',
+    description: 'Longer departures are logged as Interrupted without credit.',
   },
 ];
 
@@ -43,7 +44,7 @@ const modeOptions: Array<{
  * Mobile-PWA-only setup panel for Strict Focus Lock mode and distraction pledges.
  */
 export function FocusLockSetup({
-  enabled,
+  grace, noPause, enabled,
   onEnabledChange,
   lockMode,
   onLockModeChange,
@@ -124,7 +125,7 @@ export function FocusLockSetup({
           <span className="min-w-0">
             <span className="block text-sm font-bold text-text-primary">Strict Focus Lock</span>
             <span className="block text-xs text-text-secondary">
-              Lock into this Mobile PWA and track app switches.
+              Detect leaving Scheduler.ai and get return reminders. Other apps stay accessible.
             </span>
           </span>
         </span>
@@ -161,7 +162,7 @@ export function FocusLockSetup({
                       onChange={() => onLockModeChange(option.id)} className="accent-accent-primary" />
                     <span>
                       <span className="block text-xs font-bold text-text-primary">{option.label}</span>
-                      <span className="mt-0.5 block text-[11px] leading-snug text-text-secondary">{option.description}</span>
+                      <span className="mt-0.5 block text-[11px] leading-snug text-text-secondary">{option.id === 'strict' && `Return within ${grace}s. ${noPause ? 'Pausing is disabled. ' : ''}`}{option.description}</span>
                     </span>
                   </label>
                 );
@@ -176,14 +177,14 @@ export function FocusLockSetup({
                 const selected = selectedDistractions.includes(tag);
                 const isCustom = !defaultSet.has(tag);
                 return (
-                  <span key={tag} className="inline-flex items-center">
+                  <span key={tag} className="inline-flex min-w-0 max-w-full items-center">
                     <button
                       type="button"
                       disabled={disabled}
                       aria-pressed={selected}
                       onClick={() => toggleTag(tag)}
                       className={cn(
-                        'min-h-8 border px-2.5 py-1 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+                        'min-h-11 min-w-11 break-all border px-2.5 py-1 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60',
                         isCustom ? 'rounded-l-full border-r-0' : 'rounded-full',
                         selected
                           ? 'border-accent-primary bg-accent-primary text-bg-main dark:text-bg-main'
@@ -199,7 +200,7 @@ export function FocusLockSetup({
                         aria-label={`Remove ${tag}`}
                         onClick={() => removeCustomTag(tag)}
                         className={cn(
-                          'grid min-h-8 w-7 place-items-center rounded-r-full border text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+                          'grid min-h-11 w-11 shrink-0 place-items-center rounded-r-full border text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-60',
                           selected
                             ? 'border-accent-primary bg-accent-primary/90 text-bg-main'
                             : 'border-border-subtle bg-bg-card text-text-secondary hover:text-danger-text',
@@ -221,9 +222,9 @@ export function FocusLockSetup({
                   placeholder="Add app or site (e.g. Discord)"
                   onChange={(event) => setDraftTag(event.target.value)}
                   onKeyDown={handleTagKeyDown}
-                  className="min-h-9 py-1 text-xs"
+                  className="min-h-11 py-1 text-xs"
                 />
-                <Button type="button" size="sm" variant="outline" disabled={!draftTag.trim()} onClick={addCustomTag} className="min-h-9 shrink-0 rounded-xl">
+                <Button type="button" size="sm" variant="outline" disabled={!draftTag.trim()} onClick={addCustomTag} className="min-h-11 shrink-0 rounded-xl">
                   <Plus size={14} aria-hidden="true" />
                   Add
                 </Button>
@@ -238,7 +239,7 @@ export function FocusLockSetup({
             <button
               type="button"
               onClick={() => void requestNudgeAlerts()}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-success-text underline"
+              className="inline-flex min-h-11 items-center gap-1.5 text-xs font-semibold text-success-text underline"
             >
               <Bell size={13} aria-hidden="true" />
               Enable return nudge notifications

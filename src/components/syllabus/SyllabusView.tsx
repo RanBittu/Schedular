@@ -1,3 +1,4 @@
+import { QuickActions } from '@/components/ui/QuickActions';
 import { useId, useState, type FormEvent } from 'react';
 import { BookOpenCheck, CalendarPlus, ChevronDown, ChevronRight, Download, ExternalLink, ListPlus, Pencil, Play, Plus, RotateCcw, Settings2, Trash2, X, type LucideIcon } from 'lucide-react';
 import { Badge, Button, Card, Input, Modal, Select } from '@/components/ui/Primitives';
@@ -14,7 +15,7 @@ import { isIsoCalendarDate } from '@/utils/dateUtils';
 import type { SyllabusChapter, SyllabusLink, SyllabusStage } from '@/types/syllabus';
 import { SyllabusPresetPicker } from './SyllabusPresetPicker';
 import { SyllabusBulkDelete } from './SyllabusBulkDelete';
-import { NewRevisionPlanButton, RevisionTrackerView } from './RevisionTrackerView';
+import { RevisionTrackerView } from './RevisionTrackerView';
 import { SyllabusExport } from './SyllabusExport';
 import './syllabus.css';
 
@@ -51,7 +52,7 @@ export default function SyllabusView() {
     setMode(next);
   };
 
-  const { activeStudent, categories, syllabus, updateSyllabus, syllabusTests, studentFocusSessions, revisionPlans,
+  const { activeStudent, categories, syllabus, updateSyllabus, syllabusTests, studentFocusSessions,
     openSyllabusFocus, isViewAvailable, plannerModes, restoreSchoolSyllabusPreset, scheduleSyllabus, today } = useScheduler();
   const [filter, setFilter] = useState('');
   const [entry, setEntry] = useState<EntryMode>();
@@ -200,7 +201,7 @@ export default function SyllabusView() {
                           <span className={chapter.completed ? 'syllabus-completed' : ''}>{title}</span>
                         </label>
                         {links.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer"
-                          className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-text-secondary underline underline-offset-2 hover:text-text-primary sm:min-h-8"
+                          className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-text-secondary underline underline-offset-2 hover:text-text-primary lg:min-h-8"
                           aria-label={`Open NCERT PDF for ${chapter.title}${links.length > 1 ? `, part ${index + 1}` : ''} (new tab)`}>
                           NCERT PDF{links.length > 1 ? ' ' + (index + 1) : ''} <ExternalLink size={12} aria-hidden="true" />
                         </a>)}
@@ -398,26 +399,28 @@ export default function SyllabusView() {
   </div>;
 
   return <div className="syllabus-view touch-controls space-y-5">
-    <header className={mode === 'syllabus' ? 'syllabus-page-header' : 'syllabus-header revision-page-header'}>
+    <header className="syllabus-page-header">
       <div className="syllabus-page-heading">
         <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{mode === 'syllabus' ? 'Syllabus Tracker' : 'Revision Tracker'}</h1>
         {mode === 'syllabus' && <p className="mt-1 text-sm text-text-secondary">Track what you’ve covered and plan what to study next.</p>}
       </div>
-      {mode === 'revision' && !revisionPlans.length &&
-        <NewRevisionPlanButton className="revision-header-create" onClick={() => setNewRevisionPlanOpen(true)} />}
       <TrackerMode mode={mode} onChange={changeMode} />
-      {mode === 'syllabus' && <div className="syllabus-page-actions" role="group" aria-label="Syllabus actions">
-        <Button aria-label="Add chapter" title="Add chapter" onClick={() => setEntry(subjects.length ? 'single' : 'subject')}>
-          <Plus size={17} aria-hidden="true" /> <span>Add chapter</span>
-        </Button>
-        <Button variant="outline" aria-label="Manage syllabus" title="Manage syllabus"
-          onClick={() => { setThreshold(String(syllabus.revisionThreshold)); setManageOpen(true); }}>
-          <Settings2 size={16} aria-hidden="true" /> <span>Manage syllabus</span>
-        </Button>
-        <Button variant="outline" aria-label="Export checklist" title="Export checklist" onClick={() => setExportOpen(true)} disabled={!overall.total}>
-          <Download size={16} aria-hidden="true" /> <span>Export checklist</span>
-        </Button>
-      </div>}
+      <QuickActions key={mode}>
+        {mode === 'revision' ? <Button type="button" onClick={() => setNewRevisionPlanOpen(true)}>
+          <Plus size={17} aria-hidden="true" /> New Revision Plan
+        </Button> : <>
+          <Button aria-label="Add chapter" title="Add chapter" onClick={() => setEntry(subjects.length ? 'single' : 'subject')}>
+            <Plus size={17} aria-hidden="true" /> <span>Add chapter</span>
+          </Button>
+          <Button variant="outline" aria-label="Manage syllabus" title="Manage syllabus"
+            onClick={() => { setThreshold(String(syllabus.revisionThreshold)); setManageOpen(true); }}>
+            <Settings2 size={16} aria-hidden="true" /> <span>Manage syllabus</span>
+          </Button>
+          <Button variant="outline" aria-label="Export checklist" title="Export checklist" onClick={() => setExportOpen(true)} disabled={!overall.total}>
+            <Download size={16} aria-hidden="true" /> <span>Export checklist</span>
+          </Button>
+        </>}
+      </QuickActions>
     </header>
     {checklist}
     {revisionOpened && <div className="tracker-panel" hidden={mode !== 'revision'}>

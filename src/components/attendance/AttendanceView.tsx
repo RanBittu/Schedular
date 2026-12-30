@@ -1,3 +1,4 @@
+import { QuickActions } from '@/components/ui/QuickActions';
 import { openSearchSection, useSearchRequest } from '@/components/layout/searchNavigation';
 import { SectionHeading } from '@/components/ui/SectionHeading';
 import { DateOrderButton } from '@/components/ui/DateOrderButton';
@@ -64,8 +65,12 @@ export function AttendanceView() {
     setStatusFilter(attendanceFilter);
   }, [attendanceFilter]);
 
+  const [checkInSearchCount, setCheckInSearchCount] = useState(0);
   useSearchRequest('attendance', (request) => {
-    if (request.kind === 'section') openSearchSection(request.id);
+    if (request.kind === 'section') {
+      if (request.id === 'attendance-check-in') setCheckInSearchCount((count) => count + 1);
+      else openSearchSection(request.id);
+    }
     if (request.kind === 'record') {
       const record = studentAttendance.find(({ id }) => id === request.id);
       if (record) setEditing({ date: record.date, status: record.status, notes: record.notes ?? '' });
@@ -152,7 +157,7 @@ export function AttendanceView() {
 
   return (
     <div className="touch-controls space-y-5">
-      <header className="attendance-header flex flex-wrap items-center justify-between gap-x-6 gap-y-4 rounded-[20px] border border-border-subtle p-4 sm:p-5">
+      <header className="attendance-header flex items-center justify-between gap-x-6 gap-y-4 rounded-[20px] border border-border-subtle p-4 sm:p-5">
         <div className="flex min-w-0 items-center gap-3 sm:gap-4">
           <span className="grid size-11 shrink-0 place-items-center rounded-2xl border border-accent-primary/30 bg-bg-main/70 text-holiday-text sm:size-14">
             <CalendarCheck2 size={23} aria-hidden="true" />
@@ -164,14 +169,12 @@ export function AttendanceView() {
             <p className="mt-1 break-words text-sm font-medium text-text-secondary">{activeStudent.name}</p>
           </div>
         </div>
-        <Button id="attendance-check-in"
-          type="button"
-          className="rounded-xl px-4 font-semibold max-sm:w-full"
-          onClick={() => setAttendance(toIsoDate(new Date()), 'present')}
-        >
-          <CheckCircle2 className="size-4" aria-hidden="true" />
-          {useCase === 'study' ? 'Mark Today Present' : 'Check in Today'}
-        </Button>
+        <QuickActions revealCount={checkInSearchCount}>
+          <Button type="button" onClick={() => setAttendance(toIsoDate(new Date()), 'present')}>
+            <CheckCircle2 className="size-4" aria-hidden="true" />
+            {useCase === 'study' ? 'Mark Today Present' : 'Check in Today'}
+          </Button>
+        </QuickActions>
       </header>
 
       <section aria-labelledby="attendance-statistics-heading" className="attendance-statistics">
@@ -318,7 +321,10 @@ export function AttendanceView() {
               {filteredRows.length === 0 ? (
                 <tr role="row">
                   <td role="cell" colSpan={5} className="px-6 py-12 text-center text-sm text-[#6B705C] dark:text-text-secondary">
-                    No dates match your filter. Use the quick logger above to record attendance for any date.
+                    {statusFilter !== 'all' || localSearch ? <>No dates match your filters.
+                      <Button type="button" size="sm" variant="outline" className="mx-auto mt-2 flex"
+                        onClick={() => { setStatusFilter('all'); setLocalSearch(''); }}>Clear filters</Button>
+                    </> : 'Use the quick logger above to record attendance for any date.'}
                   </td>
                 </tr>
               ) : (

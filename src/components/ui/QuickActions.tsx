@@ -11,9 +11,9 @@ export function QuickActions({ children, onOpen, revealCount = 0 }: {
   const toggle = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (revealCount && !window.matchMedia('(min-width: 1024px)').matches) {
+    if (revealCount) {
       setOpen(true);
-      toggle.current?.focus({ preventScroll: true });
+      toggle.current?.focus();
     }
   }, [revealCount]);
 
@@ -24,14 +24,8 @@ export function QuickActions({ children, onOpen, revealCount = 0 }: {
         setOpen(false);
       }
     };
-    const desktop = window.matchMedia('(min-width: 1024px)');
-    const dismissOnDesktop = () => { if (desktop.matches) setOpen(false); };
     document.addEventListener('pointerdown', onPointerDown);
-    desktop.addEventListener('change', dismissOnDesktop);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      desktop.removeEventListener('change', dismissOnDesktop);
-    };
+    return () => document.removeEventListener('pointerdown', onPointerDown);
   }, [open]);
 
   const close = () => {
@@ -40,7 +34,7 @@ export function QuickActions({ children, onOpen, revealCount = 0 }: {
   };
 
   return (
-    <div ref={container} className="relative ml-auto max-lg:shrink-0 lg:min-w-0"
+    <div ref={container} className="relative ml-auto shrink-0"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
@@ -51,7 +45,7 @@ export function QuickActions({ children, onOpen, revealCount = 0 }: {
         }
       }}>
       <button ref={toggle} type="button" aria-label="Quick Actions" title="Quick Actions"
-        className="quick-actions-toggle grid lg:hidden size-11 place-items-center rounded-full border border-border-subtle bg-bg-card text-text-primary hover:bg-bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+        className="quick-actions-toggle grid size-11 place-items-center rounded-full border border-border-subtle bg-bg-card text-text-primary hover:bg-bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
         aria-expanded={open} aria-controls={id} onClick={() => {
           if (!open) onOpen?.();
           setOpen(!open);
@@ -59,7 +53,7 @@ export function QuickActions({ children, onOpen, revealCount = 0 }: {
         <EllipsisVertical size={22} aria-hidden="true" />
       </button>
       <div id={id} data-open={open}
-        className="quick-actions-content max-lg:absolute max-lg:right-0 max-lg:top-full max-lg:z-30 max-lg:mt-2 max-lg:w-64 max-lg:max-w-[calc(100vw-2rem)] max-lg:rounded-2xl max-lg:border max-lg:border-border-subtle max-lg:bg-bg-card max-lg:p-2 max-lg:shadow-xl"
+        className="quick-actions-content absolute right-0 top-full z-30 mt-2 max-h-[60dvh] w-64 overflow-y-auto max-w-[calc(100vw-2rem)] rounded-2xl border border-border-subtle bg-bg-card p-2 shadow-xl"
         onClick={(event) => {
           const target = event.target;
           if (open && target instanceof Element &&

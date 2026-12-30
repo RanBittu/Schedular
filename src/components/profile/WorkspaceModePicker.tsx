@@ -11,7 +11,7 @@ export function WorkspaceModePicker({ value, onChange }: { value: UseCase; onCha
   const group = useId();
   return (
     <fieldset className="min-w-0">
-      <legend className="mb-3 text-sm font-bold">What will you use Scheduler for?<RequiredMark /></legend>
+      <legend className="mb-3 text-sm font-bold">What will you use Scheduler.ai for?<RequiredMark /></legend>
       <div className="grid gap-2 sm:grid-cols-2">
         {modes.map((mode, index) => {
           const Icon = icons[mode];

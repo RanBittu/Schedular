@@ -18,14 +18,6 @@
   --tracker-tooltip: #2b2d26;
   --tracker-tooltip-text: #fefae0;
 }
-.syllabus-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: .75rem 1.25rem;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .tracker-panel:not([hidden]) {
     animation: tracker-panel-enter 220ms ease-out;
@@ -39,20 +31,14 @@
 
 .syllabus-page-header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 1.25rem;
 }
 
-.syllabus-page-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .5rem;
-  grid-column: 1 / -1;
-}
-
 @media (width < 1024px) {
   .syllabus-page-header {
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "title actions" "description description" "mode mode";
     gap: .5rem;
   }
@@ -62,20 +48,7 @@
   .syllabus-page-header p { grid-area: description; margin-top: 0; }
   .syllabus-page-header .revision-mode { grid-area: mode; margin-top: .25rem; }
 
-  .syllabus-page-actions {
-    grid-area: actions;
-    flex-wrap: nowrap;
-    gap: .25rem;
-  }
-
-  .syllabus-page-actions button {
-    width: 2.75rem;
-    height: 2.75rem;
-    padding: 0;
-    border-radius: .75rem;
-  }
-
-  .syllabus-page-actions button span { display: none; }
+  .syllabus-page-header > :last-child { grid-area: actions; }
 }
 
 .syllabus-summary {

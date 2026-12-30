@@ -294,25 +294,21 @@
 .workspace-loading { background-color: #fefae0; }
 :root[data-theme="dark"] .workspace-loading { background-color: #141712; }
 
-.quick-actions-items { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; }
+.quick-actions-content[data-open="false"] { display: none; }
 
-@media (width < 1024px) {
-  .quick-actions-content[data-open="false"] { display: none; }
+.quick-actions-items { display: grid; gap: .375rem; }
 
-  .quick-actions-items { display: grid; gap: .375rem; }
-
-  .quick-actions-items > :is(button, a),
-  .quick-actions-items > div > button {
-    width: 100%;
-    justify-content: flex-start;
-    border-radius: .75rem;
-    text-align: left;
-  }
-
-  .quick-actions-items svg { flex-shrink: 0; }
+.quick-actions-items > :is(button, a),
+.quick-actions-items > div > button {
+  width: 100%;
+  justify-content: flex-start;
+  border-radius: .75rem;
+  text-align: left;
 }
 
-@media (width < 1024px) and (prefers-reduced-motion: no-preference) {
+.quick-actions-items svg { flex-shrink: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
   .quick-actions-content[data-open="true"] {
     transform-origin: top right;
     animation: quick-actions-enter 180ms ease-out;
@@ -529,4 +525,27 @@
 .focus-log-subject {
   background: color-mix(in srgb, var(--subject-color) 18%, var(--bg-elevated));
   border-color: color-mix(in srgb, var(--subject-color) 48%, var(--border-subtle));
+}
+
+.workspace-scroll {
+  scroll-padding-block: 1rem calc(5rem + env(safe-area-inset-bottom));
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+.undo-time {
+  position: absolute;
+  inset: auto .75rem 0;
+  height: 3px;
+  background: var(--accent-primary);
+  transform-origin: left;
+  animation: undo-expiry 6.5s linear forwards;
+}
+@keyframes undo-expiry { to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .mobile-app *, .mobile-app *::before, .mobile-app *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .undo-time { display: none; }
 }

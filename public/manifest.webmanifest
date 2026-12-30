@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Scheduler",
-  "short_name": "Scheduler",
+  "name": "Scheduler.ai",
+  "short_name": "Scheduler.ai",
   "description": "Plan classes, projects, and routines in one workspace. Build a schedule, track your progress, and make time for focused work.",
   "start_url": "/app",
   "scope": "/",
@@ -18,7 +18,7 @@
       "sizes": "1440x1000",
       "type": "image/jpeg",
       "form_factor": "wide",
-      "label": "Scheduler dashboard showing weekly activity and progress"
+      "label": "Scheduler.ai dashboard showing weekly activity and progress"
     },
     {
       "src": "/install/daily-planner.jpg",

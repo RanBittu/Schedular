@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Archive, ArchiveRestore, CalendarPlus, Check, ClipboardCheck, Copy, Download, Link2, Pencil, Plus, Trash2, Upload } from 'lucide-react';
+import { Archive, ArchiveRestore, CalendarPlus, Check, ClipboardCheck, Copy, Download, Link2, Pencil, Trash2, Upload } from 'lucide-react';
 import { Badge, Button, Card, Modal, Select } from '@/components/ui/Primitives';
 import { formatElapsed } from '@/services/focusTime';
 import { confidenceLabels, revisionDays, revisionFocusSeconds, revisionReadiness, revisionRounds, revisionSchedule,
@@ -39,13 +39,6 @@ function RevisionControls({ title, units, readOnly, onRound, onConfidence }: {
       {Object.entries(confidenceLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
     </Select>
   </div>;
-}
-
-export function NewRevisionPlanButton({ className = '', onClick }: { className?: string; onClick: () => void }) {
-  return <Button type="button" className={`revision-new-plan ${className}`} aria-label="New Revision Plan" onClick={onClick}>
-    <Plus size={17} aria-hidden="true" />
-    <span className="revision-new-plan-label">New Revision Plan</span>
-  </Button>;
 }
 
 export function RevisionTrackerView({ newPlanOpen, onNewPlanOpenChange }: {
@@ -149,7 +142,6 @@ export function RevisionTrackerView({ newPlanOpen, onNewPlanOpenChange }: {
   const schedule = plan ? revisionSchedule(plan, items, today) : [];
 
   return <div className="revision-view flex flex-col gap-4">
-    <div className={plan ? 'revision-toolbar' : 'revision-toolbar revision-toolbar-empty'}>
       {plan && <label className="revision-plan-select">Revision plan
         <Select aria-label="Revision plan" value={plan.id} onChange={(event) => selectPlan(event.target.value)}>
           {revisionPlans.some(({ archived }) => !archived) && <optgroup label="Active plans">{revisionPlans.filter(({ archived }) => !archived)
@@ -159,8 +151,6 @@ export function RevisionTrackerView({ newPlanOpen, onNewPlanOpenChange }: {
           </optgroup>}
         </Select>
       </label>}
-      <NewRevisionPlanButton onClick={() => onNewPlanOpenChange(true)} />
-    </div>
     {message && <p role="status" className="text-sm text-success-text">{message}</p>}
     {!plan && <Card className="revision-empty p-4 md:p-8">
       <div className="flex items-center gap-2.5 md:block">
@@ -232,7 +222,9 @@ export function RevisionTrackerView({ newPlanOpen, onNewPlanOpenChange }: {
       </section>
 
       <div key={plan.id} className="space-y-3">
-        {!visible.length && <p className="revision-panel text-sm text-text-secondary">No checklist items match these filters.</p>}
+        {!visible.length && <p className="revision-panel text-sm text-text-secondary">No checklist items match these filters.
+          {(subject || portion !== 'all' || status !== 'All') && <Button type="button" size="sm" variant="outline" className="ml-2"
+            onClick={() => selectPlan(plan.id)}>Clear filters</Button>}</p>}
         {visible.map(({ subject, chapters }) => <details key={subject} open className="revision-subject">
           <summary className="revision-summary-trigger revision-subject-heading">
             {subject} <span>{chapters.length} {chapters.length === 1 ? 'chapter' : 'chapters'}</span>

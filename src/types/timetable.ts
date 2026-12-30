@@ -20,6 +20,7 @@ export interface TimetableSlot {
 }
 
 export interface TimetableRow {
+  position?: number;
   id: string;
   start: string;
   end: string;

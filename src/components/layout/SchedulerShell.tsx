@@ -102,7 +102,7 @@ export function SchedulerShell() {
     if (activeView !== 'settings') lastWorkspaceView.current = activeView;
     const mobile = window.matchMedia('(width < 1024px)').matches;
     if (mobile || settingsOpen || leavingSettings) contentScroll.current?.scrollTo(0, 0);
-    if (leavingSettings) mainContent.current?.focus({ preventScroll: true });
+    if ((leavingSettings || viewChanged) && !document.querySelector('dialog[open]') && !mainContent.current?.contains(document.activeElement)) mainContent.current?.focus({ preventScroll: true });
     if (!mobile) return;
     if (!viewChanged || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
@@ -126,9 +126,9 @@ export function SchedulerShell() {
     return () => window.removeEventListener('keydown', undoFromKeyboard);
   }, [undoNotice, focusLockActive]);
   const pageTitle = getWorkspacePages(useCase, plannerModes, hasAcademicTracking, activeStudent.hiddenWorkspaceViews).find(({ id }) => id === activeView)?.label;
-  useEffect(() => {
-    if (pageTitle) document.title = `${pageTitle} | Scheduler`;
-    return () => { document.title = 'Scheduler'; };
+  useLayoutEffect(() => {
+    if (pageTitle) document.title = `${pageTitle} | Scheduler.ai`;
+    return () => { document.title = 'Scheduler.ai'; };
   }, [pageTitle]);
 
 
@@ -141,11 +141,12 @@ export function SchedulerShell() {
           {!focusLockActive && <TopBar changesOpen={changesOpen} onOpenChanges={openChanges}
             onOpenWeeklyPlanner={openWeeklyPlanner} onSearchNavigate={openDestination} />}
 
-          <div ref={contentScroll} className="min-h-0 flex-1 overflow-y-auto">
+          <div ref={contentScroll} className="workspace-scroll min-h-0 flex-1 overflow-y-auto">
             <main ref={mainContent} tabIndex={-1} className={settingsOpen ? 'min-h-full lg:h-full' : 'px-3 py-4 sm:px-7 sm:py-6 max-w-[1440px] w-full mx-auto'}>
               {activeView === 'dashboard' && (
                 <Suspense fallback={<div className="fixed inset-0 z-30"><WorkspaceLoading /></div>}>
                   <DashboardView
+                    onNavigate={openDestination}
                     onOpenWeeklyPlanner={openWeeklyPlanner}
                     onAddSession={addWeeklySession}
                     onOpenSession={openWeeklySession}
@@ -166,7 +167,7 @@ export function SchedulerShell() {
               {activeView === 'timetable' && <Suspense fallback={<p role="status">Opening Timetable Studio…</p>}>
                 <TimetableView key={activeStudent.id + useCase} />
               </Suspense>}
-              <FocusTimerView key={`focus:${activeStudent.id}:${workspaceGeneration}`} visible={activeView === 'focus'} onFocusLockChange={setFocusLockActive} />
+              <FocusTimerView pageTitle={pageTitle ?? 'Timer'} key={`focus:${activeStudent.id}:${workspaceGeneration}`} visible={activeView === 'focus'} onFocusLockChange={setFocusLockActive} />
               {activeView === 'attendance' && <AttendanceView key={`attendance:${activeStudent.id}`} />}
               {activeView === 'tests' && (isReviewUseCase(useCase)
                 ? <ReviewTrackerView key={activeStudent.id} /> : <TestTrackerView key={activeStudent.id} />)}
@@ -185,10 +186,11 @@ export function SchedulerShell() {
           {!settingsOpen && !focusLockActive && <MobileNavigation onOpenChanges={openChanges} />}
         </div>
 
-        <div className="sr-only" role="status">{undoNotice?.message}</div>
+        <div className="sr-only" role="status">{undoNotice && undoNotice.message + ' Undo available for six seconds.'}</div>
         {undoNotice && <div className="fixed inset-x-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-40 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-xl border border-border-subtle bg-bg-card px-3 py-1.5 shadow-xl lg:bottom-6">
-          <span aria-hidden="true" className="min-w-0 text-sm font-semibold">{undoNotice.message}</span>
-          <Button size="sm" variant="outline" aria-keyshortcuts="Control+Z Meta+Z" onClick={() => { undoNotice.undo(); mainContent.current?.focus({ preventScroll: true }); }}>Undo</Button>
+          <span aria-hidden="true" className="min-w-0 break-words text-sm font-semibold">{undoNotice.message}</span>
+          <Button size="sm" variant="outline" title="Undo last change (Ctrl+Z or ⌘Z)" aria-keyshortcuts="Control+Z Meta+Z" onClick={() => { undoNotice.undo(); mainContent.current?.focus({ preventScroll: true }); }}>Undo</Button>
+          <span key={undoNotice.sequence} aria-hidden="true" className="undo-time" />
           <Button size="sm" variant="ghost" aria-label="Dismiss notification"
             onClick={() => { dismissUndo(); mainContent.current?.focus({ preventScroll: true }); }}>×</Button>
         </div>}

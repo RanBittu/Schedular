@@ -1,10 +1,12 @@
+import { QuickActions } from '@/components/ui/QuickActions';
+import { AiTimetable } from '@/components/ai/AiTimetable';
 import { openSearchSection, useSearchRequest } from '@/components/layout/searchNavigation';
 import { useEffect, useId, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from 'react';
-import { ArrowLeftRight, BookmarkPlus, CalendarDays, CalendarRange, ClipboardPaste, Copy, Download, GripVertical, Layers, Pencil, Plus, RotateCcw, Settings2, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowLeftRight, BookmarkPlus, CalendarDays, CalendarRange, ClipboardPaste, Copy, Download, GripVertical, Layers, Pencil, Plus, RotateCcw, Settings2, Trash2 } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { RequiredMark, Button, Card, Input, Modal, Select } from '@/components/ui/Primitives';
 import { StatisticsPeriodPicker } from '@/components/ui/StatisticsPeriodPicker';
-import { availableTimeRows, editTimetableSlots, overlappingTimeRow, periodMinutes, slotLabel, timetableColor, timetableDays, timetableRows, weekPresets, type TimetableCell, type TimetableSlotEdit } from '@/services/timetable';
+import { editTimetableSlots, moveTimeRow, periodMinutes, slotLabel, timetableColor, timetableDays, timetableRows, weekPresets, type TimetableCell, type TimetableSlotEdit } from '@/services/timetable';
 import { applyTimetablePreset, editTimetablePreset, removeTimetablePreset, saveTimetablePreset, timetableFor, timetableKind, timetableMetrics, timetableModeFor, timetableModes } from '@/services/timetableModes';
 import { plainText, stripTextControls } from '@/utils/plainText';
 import { cn } from '@/utils/cn';
@@ -44,7 +46,7 @@ export default function TimetableView() {
     ?? days.find((weekday) => weekday === getDayName(today)) ?? days[0];
   const dailyStatistics = statisticsPeriod === 'daily';
   const { allocation, breakdown } = timetableMetrics(timetable, mode, categories, dailyStatistics ? statisticsDay : undefined);
-  const invalidRows = new Set(rows.filter((row) => !(periodMinutes(row) > 0) || overlappingTimeRow(rows, row, row.id)).map(({ id }) => id));
+  const invalidRows = new Set(rows.filter((row) => !(periodMinutes(row) > 0)).map(({ id }) => id));
   const [selectedDay, setSelectedDay] = useState<Weekday>('Monday');
   const day = days.includes(selectedDay) ? selectedDay : days[0];
   const [openedDate, setOpenedDate] = useState<string>();
@@ -84,9 +86,13 @@ export default function TimetableView() {
     return () => window.removeEventListener('keydown', onEscape);
   }, [clipboard]);
 
+  const [exportSearchCount, setExportSearchCount] = useState(0);
   useSearchRequest('timetable', (request) => {
     switch (request.kind) {
-      case 'section': openSearchSection(request.id); break;
+      case 'section':
+        if (request.id === 'timetable-export') setExportSearchCount((count) => count + 1);
+        else openSearchSection(request.id);
+        break;
       case 'date': {
         const weekday = days.find((weekday) => weekday === getDayName(request.date));
         if (weekday) {
@@ -181,10 +187,7 @@ export default function TimetableView() {
     close();
   };
   const addGeneratedRows = (generated: TimetableRow[]) => {
-    updateTimetable((previous) => {
-      const additionalRows = availableTimeRows(generated, previous.rows);
-      return additionalRows.length ? { ...previous, rows: [...previous.rows, ...additionalRows] } : previous;
-    });
+    updateTimetable((previous) => ({ ...previous, rows: [...previous.rows, ...generated] }));
   };
   const occupiedTargets = copyTargets.filter((target) => rows.some((row) => row.slots[target]));
   const copyDay = (targets: Weekday[]) => {
@@ -222,7 +225,18 @@ export default function TimetableView() {
     }
   };
 
+  const rowNumbers = new Map(rows.map((row, index) => [row.id, index + 1]));
   const timeActions = (row: TimetableRow) => <div className="flex flex-wrap gap-1">
+    {rows.length > 1 && <div className="flex gap-1">
+      {([-1, 1] as const).map((direction) => {
+        const label = `Move row ${rowNumbers.get(row.id)} ${direction === -1 ? 'up' : 'down'} for all days`;
+        return <Button key={direction} size="sm" variant="outline" className="px-2" title={label} aria-label={label}
+          disabled={rowNumbers.get(row.id) === (direction === -1 ? 1 : rows.length)}
+          onClick={() => updateTimetable((previous) => moveTimeRow(previous, row.id, direction), 'Time row moved')}>
+          {direction === -1 ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
+        </Button>;
+      })}
+    </div>}
     <Button size="sm" variant="outline" className="px-2" aria-label={'Edit time row ' + row.start}
       onClick={() => openScheduleEditor({ kind: 'time', id: row.id })}><Pencil size={14} /> Edit</Button>
     <Button size="sm" variant="ghost" className="px-2" aria-label={'Remove time row ' + row.start} onClick={() => {
@@ -233,13 +247,13 @@ export default function TimetableView() {
   const timeLabel = (row: TimetableRow) => <div className="text-sm font-bold tabular-nums">
     {row.start}–{row.end}
     {invalidRows.has(row.id) && <span className="block text-xs text-danger-text">Check time range</span>}
-    <div className="text-xs font-normal text-text-secondary">{periodMinutes(row)} min</div>
+    <div className="text-xs font-normal text-text-secondary">Row {rowNumbers.get(row.id)} · {periodMinutes(row)} min</div>
   </div>;
   const slotCard = (row: TimetableRow, weekday: Weekday, desktop = false) => {
     const cell = { rowId: row.id, day: weekday };
     const slot = row.slots[weekday];
     const name = slot ? slotLabel(slot, categories) : '';
-    const location = `${weekday} at ${row.start}`;
+    const location = `${weekday} at ${row.start}, row ${rowNumbers.get(row.id)}`;
     const details = slot ? [mode !== 'personal' && timetableKind(slot, mode), slot.activityLabel, slot.topic, slot.priority].filter(Boolean).join(' · ') : '';
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
       if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.shiftKey) return;
@@ -307,21 +321,20 @@ export default function TimetableView() {
   };
 
   return <div className="min-w-0 space-y-5">
-    <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+    <header className="flex items-center justify-between gap-x-6 gap-y-3">
       <div>
         <h1 className="text-2xl font-extrabold sm:text-3xl">Timetable Studio</h1>
         <p className="mt-1 text-sm text-text-secondary">{labels.subtitle} · {labels.modeLabel}</p>
       </div>
-      <div id="timetable-export" tabIndex={-1} role="group" aria-label="Download timetable" className="mobile-glass-card flex flex-wrap items-center gap-1 rounded-2xl border border-border-subtle bg-bg-card px-2">
-        <span className="flex items-center gap-2 px-2 text-xs font-semibold text-text-secondary">
-          <Download aria-hidden="true" size={15} /> Export
-        </span>
-        {(['PDF', 'XLSX', 'CSV'] as const).map((format) => <Button key={format} size="sm" variant="ghost"
-          aria-label={'Download ' + format} aria-busy={exporting === format || undefined} disabled={!rows.length || Boolean(exporting) || Boolean(invalidRows.size)}
-          className="rounded-lg px-2 font-semibold" onClick={() => void download(format)}>{format}</Button>)}
-      </div>
+      <QuickActions revealCount={exportSearchCount}>
+        {(['PDF', 'XLSX', 'CSV'] as const).map((format) => <Button key={format} variant="outline"
+          aria-busy={exporting === format || undefined} disabled={!rows.length || Boolean(exporting) || Boolean(invalidRows.size)}
+          onClick={() => void download(format)}>
+          <Download aria-hidden="true" size={15} /> Download {format}
+        </Button>)}
+      </QuickActions>
       {exporting && <p role="status" className="sr-only">Preparing {exporting}…</p>}
-      {invalidRows.size > 0 && <p role="alert" className="w-full text-sm text-danger-text">Edit overlapping or invalid time rows before exporting.</p>}
+      {invalidRows.size > 0 && <p role="alert" className="w-full text-sm text-danger-text">Edit invalid time rows before exporting.</p>}
       {error && <p role="alert" className="w-full text-sm text-danger-text">{error}</p>}
     </header>
 
@@ -418,6 +431,11 @@ export default function TimetableView() {
           </p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <AiTimetable schedule={timetable} />
+          {rows.some((row) => row.position !== undefined) && <Button size="sm" variant="ghost"
+            onClick={() => updateTimetable((previous) => ({
+              ...previous, rows: previous.rows.map(({ position: _position, ...row }) => row),
+            }), 'Rows sorted by time')}>Sort by time</Button>}
           {rows.length > 0 && (
             <Button size="sm" variant="ghost" disabled={days.length < 2 || !copyDays.length}
               onClick={() => openScheduleEditor({ kind: 'duplicate', source: copyDays.includes(day) ? day : copyDays[0] })}
@@ -583,7 +601,7 @@ export default function TimetableView() {
     {editing?.kind === 'time' && (!editing.id || editingRow) && <TimeEditor row={editingRow} rows={timetable.rows} onClose={close} onSave={(time) => {
       const id = editingRow?.id ?? crypto.randomUUID();
       updateTimetable((previous) => {
-        if (!(periodMinutes(time) > 0) || overlappingTimeRow(previous.rows, time, editingRow?.id)) return previous;
+        if (!(periodMinutes(time) > 0)) return previous;
         const rows = editingRow
           ? previous.rows.map((row) => row.id === id ? { ...row, ...time } : row)
           : [...previous.rows, { id, ...time, slots: {} }];

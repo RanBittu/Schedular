@@ -1,3 +1,4 @@
+import { QuickActions } from '@/components/ui/QuickActions';
 import { openSearchSection, useSearchRequest } from '@/components/layout/searchNavigation';
 import { TestEditor } from '@/components/ui/EntryEditors';
 import { SectionHeading } from '@/components/ui/SectionHeading';
@@ -62,10 +63,12 @@ export function ReviewTrackerView() {
   </div>;
 
   return <section className="space-y-4">
-    <div className="flex flex-wrap items-end justify-between gap-2">
+    <div className="flex items-center justify-between gap-2">
       <div><h1 className="text-2xl font-extrabold sm:text-3xl">{workspaceLabels.tracker}</h1>
         <p className="mt-1 text-sm text-text-secondary">Set due dates and track what’s finished.</p></div>
-      {hasAcademicTracking && <Button variant="outline" onClick={() => setAcademic(true)}>Academic scorecard</Button>}
+      {hasAcademicTracking && <QuickActions>
+        <Button variant="outline" onClick={() => setAcademic(true)}>Academic scorecard</Button>
+      </QuickActions>}
     </div>
     <Card id="review-add" tabIndex={-1} className="space-y-4 p-4 sm:p-5">
       <SectionHeading title={work ? 'Add a deadline or review' : 'Add a milestone'} icon={Plus} />

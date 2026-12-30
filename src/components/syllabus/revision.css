@@ -1,4 +1,3 @@
-.revision-page-header .revision-header-create { display: none; }
 .revision-mode {
   display: inline-grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -28,14 +27,6 @@
 }
 
 .revision-mode button:hover:not([aria-pressed="true"]) { background: var(--checklist-hover); }
-
-.revision-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: space-between;
-  gap: .75rem 1rem;
-}
 
 .revision-plan-select { width: min(100%, 26rem); }
 
@@ -253,33 +244,7 @@
 .revision-subtopics { display: grid; gap: .55rem; padding-inline-start: .75rem; border-inline-start: 2px solid var(--checklist-border); }
 
 @media (width < 1024px) {
-  .syllabus-header.revision-page-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: .75rem .5rem;
-  }
-
-  .revision-page-header .revision-mode { grid-column: 1 / -1; }
-  .revision-page-header .revision-header-create { display: inline-flex; }
-
-  .revision-toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: .5rem;
-  }
-
   .revision-plan-select { width: 100%; }
-  .revision-toolbar-empty { display: none; }
-
-  .revision-new-plan {
-    grid-column: 2;
-    width: 2.75rem;
-    height: 2.75rem;
-    padding: 0;
-    border-radius: .75rem;
-  }
-
-  .revision-new-plan-label { display: none; }
 }
 
 @media (width < 768px) {

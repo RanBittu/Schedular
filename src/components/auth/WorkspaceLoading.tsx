@@ -18,7 +18,7 @@ export function WorkspaceLoading({ error, retry, children }: {
           </div>
         </Card>
       ) : (
-        <div role="status" aria-label="Loading Scheduler"
+        <div role="status" aria-label="Loading Scheduler.ai"
           className="size-10 animate-spin rounded-full border-[3px] border-[#ccd5ae]/50 border-t-[#d4a373] motion-reduce:animate-none" />
       )}
     </div>

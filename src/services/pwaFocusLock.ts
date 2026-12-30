@@ -125,5 +125,15 @@ export function buildFocusLockNudge(
   const list = avoidedDistractions.length ? avoidedDistractions.slice(0, 3).join(', ') : 'distractions';
   return mode === 'strict'
     ? `Return within ${graceSeconds}s and stick to your pledge to avoid ${list}.`
-    : `Return to Scheduler and stick to your pledge to avoid ${list}.`;
+    : `Return to Scheduler.ai and stick to your pledge to avoid ${list}.`;
+}
+
+export const graceOptions = [5, 10, 20, 30] as const;
+export type GraceSeconds = typeof graceOptions[number];
+export function validGrace(value: unknown): value is GraceSeconds {
+  return graceOptions.some((seconds) => seconds === value);
+}
+
+export function pulse(milliseconds: number) {
+  try { navigator.vibrate?.(milliseconds); } catch { /* Optional device feedback. */ }
 }

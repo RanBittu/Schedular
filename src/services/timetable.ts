@@ -39,7 +39,18 @@ function timesOverlap(a: TimeRange, b: TimeRange) {
 }
 
 export function timetableRows(timetable: TimetableSchedule) {
-  return [...timetable.rows].sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+  return [...timetable.rows].sort((a, b) =>
+    (a.position ?? Infinity) - (b.position ?? Infinity)
+    || a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
+}
+
+export function moveTimeRow(schedule: TimetableSchedule, id: string, direction: -1 | 1) {
+  const rows = timetableRows(schedule);
+  const index = rows.findIndex((row) => row.id === id);
+  const target = index + direction;
+  if (index < 0 || !rows[target]) return schedule;
+  [rows[index], rows[target]] = [rows[target], rows[index]];
+  return { ...schedule, rows: rows.map((row, position) => ({ ...row, position })) };
 }
 
 export interface TimetableCell {

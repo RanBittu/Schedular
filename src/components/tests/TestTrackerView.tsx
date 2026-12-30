@@ -219,7 +219,7 @@ export function TestTrackerView() {
             </Button>
 
             {exportMenuOpen && (
-              <div className="mt-1 rounded-xl border md:absolute md:right-0 md:z-20 md:mt-2 md:w-56 md:shadow-xl border-[#E5DEC9] bg-white p-1.5 dark:bg-bg-elevated dark:border-border-subtle">
+              <div className="mt-1 rounded-xl border border-[#E5DEC9] bg-white p-1.5 dark:bg-bg-elevated dark:border-border-subtle">
                 <button
                   type="button"
                   onClick={() => {
@@ -317,11 +317,13 @@ export function TestTrackerView() {
                 <tr role="row">
                   <td role="cell" colSpan={6} className="px-6 py-12 text-center text-sm text-[#6B705C] dark:text-text-secondary">
                     <p>
-                      {!viewAllDates
+                      {localSearch || subjectFilter || statusFilter !== 'all' ? 'No tests match these filters.' : !viewAllDates
                         ? `No tests scheduled for ${formatDisplayDate(selectedDate)}.`
                         : 'No tests found matching your filters.'}
                     </p>
                     <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                      {(localSearch || subjectFilter || statusFilter !== 'all') && <Button size="sm" type="button" variant="outline"
+                        onClick={() => { setLocalSearch(''); setSubjectFilter(''); setStatusFilter('all'); }}>Clear filters</Button>}
                       {!viewAllDates && nearestTestDate && (
                         <Button
                           type="button"

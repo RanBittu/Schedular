@@ -11,7 +11,7 @@ export function exportTimetablePdf(data: ReturnType<typeof timetableExportData> 
   const { title, metadata, filename } = data;
   const headings = 'headings' in data ? data.headings : [];
   const pdf = new jsPDF({ orientation: 'landscape', format: 'a4', unit: 'pt', compress: true });
-  pdf.setProperties({ title, creator: 'Scheduler' });
+  pdf.setProperties({ title, creator: 'Scheduler.ai' });
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
   const margin = 32;
@@ -186,7 +186,7 @@ export function exportTimetablePdf(data: ReturnType<typeof timetableExportData> 
   const pages = pdf.getNumberOfPages();
   for (let page = 1; page <= pages; page += 1) {
     pdf.setPage(page);
-    drawText('Scheduler', margin, pageHeight - 22, muted);
+    drawText('Scheduler.ai', margin, pageHeight - 22, muted);
     setFont(muted);
     pdf.text(page + ' / ' + pages, pageWidth - margin, pageHeight - 22, { align: 'right' });
   }

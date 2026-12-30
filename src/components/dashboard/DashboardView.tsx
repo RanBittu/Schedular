@@ -1,4 +1,6 @@
-import { openSearchSection, useSearchRequest } from '@/components/layout/searchNavigation';
+import { AiBrief } from '@/components/ai/AiBrief';
+import { AiAddButton } from '@/components/ai/AiDrafts';
+import { type SearchRequest, openSearchSection, useSearchRequest } from '@/components/layout/searchNavigation';
 import { QuickActions } from '@/components/ui/QuickActions';
 import { CalendarRange, Plus, Table2, Timer } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
@@ -15,12 +17,13 @@ import { UpcomingAndCatchUpCard } from './UpcomingAndCatchUpCard';
 import { DashboardTodoCard } from './DashboardTodoCard';
 
 interface DashboardViewProps {
+  onNavigate: (request: SearchRequest) => void;
   onOpenWeeklyPlanner: () => void;
   onAddSession: (date: string, subject: string) => void;
   onOpenSession: (item: StudyDayItem) => void;
 }
 
-export function DashboardView({ onOpenWeeklyPlanner, onAddSession, onOpenSession }: DashboardViewProps) {
+export function DashboardView({ onNavigate, onOpenWeeklyPlanner, onAddSession, onOpenSession }: DashboardViewProps) {
   const { activeStudent, setActiveView, plannerModes, useCase, workspaceLabels, isViewAvailable } = useScheduler();
 
   const hasDailyPlanner = plannerModes.includes('planner');
@@ -50,6 +53,7 @@ export function DashboardView({ onOpenWeeklyPlanner, onAddSession, onOpenSession
         </div>
 
         <QuickActions>
+          <AiAddButton />
           {isViewAvailable('timetable') && <Button variant="outline" onClick={() => setActiveView('timetable')}>
             <Table2 className="h-4 w-4" />
             Timetable Studio
@@ -65,6 +69,8 @@ export function DashboardView({ onOpenWeeklyPlanner, onAddSession, onOpenSession
           </Button>}
         </QuickActions>
       </div>
+
+      <AiBrief onNavigate={onNavigate} />
 
       {/* 4-Column Top Summary Bento Grid */}
       {useCase === 'study' && <KpiBentoRow />}

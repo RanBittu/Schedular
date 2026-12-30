@@ -63,7 +63,7 @@ export function Sidebar() {
         <div className={cn('mb-6 flex items-center gap-2', compact ? 'flex-col' : 'justify-between')}>
           <a
             href={account ? '/app' : '/'}
-            aria-label={account ? 'Scheduler dashboard' : 'Scheduler home'}
+            aria-label={account ? 'Scheduler.ai dashboard' : 'Scheduler.ai home'}
             className="flex min-w-0 items-center gap-2"
             onClick={(event) => {
               if (!account || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -74,7 +74,7 @@ export function Sidebar() {
             <SchedulerLogo size={compact ? 40 : 36} />
             {!compact && <div className="min-w-0">
               <span className="block truncate text-base font-extrabold leading-tight tracking-tight text-[#2B2D26] dark:text-text-primary">
-                Scheduler
+                Scheduler.ai
               </span>
               <p className="mt-0.5 text-[11px] font-medium leading-tight text-[#6B705C] dark:text-text-secondary">
                 {workspaceLabels.label}

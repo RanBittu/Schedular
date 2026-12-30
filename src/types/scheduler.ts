@@ -148,6 +148,9 @@ export interface TestRecord {
 export interface AppSettings {
   pomodoroMinutes: number;
   pomodoroSeconds?: number;
+  focusMuted?: boolean;
+  focusGraceSeconds?: 5 | 10 | 20 | 30;
+  focusNoPause?: boolean;
   focusRingtoneSeconds?: number;
   deepWorkMinutes: number;
   todoRollover?: boolean;

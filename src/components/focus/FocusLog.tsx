@@ -40,6 +40,15 @@ export function FocusLog({ onClose, sessionId }: { onClose: () => void; sessionI
     ? studentFocusSessions.filter((session) => session.subject === selected) : studentFocusSessions)
     .slice().sort((a, b) => b.completedAt.localeCompare(a.completedAt));
 
+  const locked = sessions.filter(session => session.focusLockMode);
+  const clean = locked.filter(session => !session.interrupted && !session.distractionCount);
+  const interrupted = locked.filter(session => session.interrupted);
+  const tags = new Map<string, number>();
+  for (const session of interrupted) {
+    for (const tag of session.avoidedDistractions ?? []) tags.set(tag, (tags.get(tag) ?? 0) + 1);
+  }
+  const frequent = [...tags].sort((a, b) => b[1] - a[1])[0];
+
   return <Modal open title="Study Log" subtitle="Focus Timer and Stopwatch sessions" maxWidthClass="max-w-2xl" onClose={onClose}>
     <dl className="grid grid-cols-2 gap-2 min-[420px]:grid-cols-3">
       {metrics.map(({ icon: Icon, label, value, wide }) => <div key={label}
@@ -56,6 +65,11 @@ export function FocusLog({ onClose, sessionId }: { onClose: () => void; sessionI
         {subjects.map((item) => <option key={item} value={item}>{subjectLabel(item)}</option>)}
       </Select>}
     </div>
+    {!!locked.length && <p className="mb-3 break-words rounded-xl bg-bg-elevated p-3 text-sm">
+      <strong>Focus Lock</strong> · {clean.length} clean ({formatElapsed(clean.reduce((sum, s) => sum + sessionSeconds(s), 0))})
+      {' · '}{locked.length - clean.length - interrupted.length} with switches · {interrupted.length} interrupted
+      {frequent && <span className="block text-xs">Most pledged on interrupted sessions · {frequent[0]} ({frequent[1]})</span>}
+    </p>}
     {sessions.length === 0 ? <div className="grid justify-items-center gap-2 rounded-2xl border border-dashed border-border-subtle bg-bg-card p-6 text-center">
       <span className="grid size-12 place-items-center rounded-2xl bg-success-bg text-success-text"><BookOpen size={23} aria-hidden="true" /></span>
       <h4 className="font-bold">{studentFocusSessions.length ? 'No matching sessions' : 'Your log is ready'}</h4>

@@ -144,7 +144,7 @@ export async function forwardSchedule(request: Request, apiKey?: string, authori
   }
 }
 
-async function readScheduleUpload(stream: ReadableStream<Uint8Array<ArrayBuffer>>, requestSignal: AbortSignal) {
+export async function readScheduleUpload(stream: ReadableStream<Uint8Array<ArrayBuffer>>, requestSignal: AbortSignal, limit = maxFileBytes) {
   if (requestSignal.aborted) return scheduleJson({ error: 'File upload cancelled.' }, 400);
 
   const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(uploadTimeoutMs)]);
@@ -163,7 +163,7 @@ async function readScheduleUpload(stream: ReadableStream<Uint8Array<ArrayBuffer>
       }, 408);
       if (done) break;
       size += value.byteLength;
-      if (size > maxFileBytes) {
+      if (size > limit) {
         cancel();
         return scheduleJson({ error: 'The file exceeds 20 MB.' }, 413);
       }

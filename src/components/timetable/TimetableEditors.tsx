@@ -65,7 +65,7 @@ export function TimeEditor({ row, rows, onClose, onSave }: {
   const durationValid = durationDraft === undefined || (Number.isInteger(Number(durationDraft)) && Number(durationDraft) > 0 && Number(durationDraft) <= maxDuration);
   const overlap = overlappingTimeRow(rows, { start, end }, row?.id);
   const messageId = useId();
-  const valid = Number.isFinite(minutes) && minutes > 0 && durationValid && !overlap;
+  const valid = Number.isFinite(minutes) && minutes > 0 && durationValid;
   const setDuration = (value: string) => {
     setDurationDraft(value);
     const next = Number(value);
@@ -90,9 +90,11 @@ export function TimeEditor({ row, rows, onClose, onSave }: {
         <Input className="mt-1" type="number" required inputMode="numeric" min={1} max={Math.max(1, maxDuration || 1)} step={1}
           value={durationDraft ?? (minutes > 0 ? minutes : '')} onChange={(event) => setDuration(event.target.value)} />
       </label>
+      {valid && overlap && <p role="status" className="text-sm text-text-secondary">
+        This overlaps {overlap.start}–{overlap.end}. Both rows will stay separate.
+      </p>}
       {!valid && <p id={messageId} role="status" className="text-sm text-danger-text">
-        {overlap ? `This overlaps the ${overlap.start}–${overlap.end} time row.` :
-          durationValid ? 'End time must be later than start time.' : 'Choose a duration that ends before midnight.'}
+        {durationValid ? 'End time must be later than start time.' : 'Choose a duration that ends before midnight.'}
       </p>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={!valid}>Save time row</Button>
@@ -322,13 +324,13 @@ export function TransferSlotEditor({ source, days, rows, name, onClose, onTransf
         </label>
         <label className="text-sm font-semibold">Target time
           <Select className="mt-1" value={rowId} onChange={(event) => setRowId(event.target.value)}>
-            {rows.map(({ id, start, end }) => <option key={id} value={id}>{start}–{end}</option>)}
+            {rows.map(({ id, start, end }, index) => <option key={id} value={id}>Row {index + 1} · {start}–{end}</option>)}
           </Select>
         </label>
       </div>
       <p className="text-sm text-text-secondary" role="status">
         {valid ? occupied ? 'Move will swap the two periods. Duplicate will replace the target period.' : 'This time is empty on the target day.'
-          : 'Choose a different day or time.'}
+          : 'Choose a different day or row.'}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={!valid}>{valid && occupied ? 'Swap periods' : 'Move period'}</Button>

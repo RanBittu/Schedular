@@ -1,3 +1,4 @@
+import { useAiStatus } from '@/components/ai/useAiStatus';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ClipboardPaste, Download, Layers3, Sparkles } from 'lucide-react';
 import { Button, Input, Modal, Select } from '@/components/ui/Primitives';
@@ -7,7 +8,6 @@ import { newChapter, parseChapterList } from '@/services/syllabus';
 import { parsePresetDocument, presetEntries } from '@/services/syllabusPresetImport';
 import { chaptersWithPresetSections, presetForProfile, subjectsForPreset, syllabusPresetPacks } from '@/services/syllabusPresets';
 import { getUseCase } from '@/services/workspaceModes';
-import { useAccount } from '@/store/AccountContext';
 import { useScheduler } from '@/store/SchedulerContext';
 import { revisionCategories, type RevisionCategory, type RevisionItem, type RevisionPlan } from '@/types/revision';
 import type { SyllabusChapter } from '@/types/syllabus';
@@ -28,7 +28,7 @@ export function RevisionPlanEditor({ plan, savedItems, initialImport = false, on
   plan?: RevisionPlan; savedItems: RevisionItem[]; initialImport?: boolean; onClose: () => void; onSave: (id: string) => void;
 }) {
   const { activeStudent, db, syllabus, saveRevisionPlan, today } = useScheduler();
-  const account = useAccount();
+  const ai = useAiStatus();
   const formId = useId();
   const profilePreset = presetForProfile(activeStudent.grade, activeStudent.targetExam);
   const categoryFor = (value: string) => revisionCategories.find((category) =>
@@ -40,7 +40,7 @@ export function RevisionPlanEditor({ plan, savedItems, initialImport = false, on
   });
   const [items, setItems] = useState(() => plan ? savedItems : mergeRevisionChapters(draft.id, [],
     chaptersWithPresetSections(syllabus.chapters, activeStudent.grade, activeStudent.targetExam), true));
-  const [source, setSource] = useState<'none' | 'profile' | 'preset' | 'paste' | 'gemini'>(initialImport ? 'profile' : 'none');
+  const [source, setSource] = useState<'none' | 'profile' | 'preset' | 'paste' | 'ai'>(initialImport ? 'profile' : 'none');
   const [replaceMaterial, setReplaceMaterial] = useState(!plan && initialImport);
   const [profileId, setProfileId] = useState(activeStudent.id);
   const [presetId, setPresetId] = useState(profilePreset?.id ?? 'Class 10');
@@ -48,6 +48,7 @@ export function RevisionPlanEditor({ plan, savedItems, initialImport = false, on
   const [pasteSubject, setPasteSubject] = useState('');
   const [file, setFile] = useState<File>();
   const [busy, setBusy] = useState(false);
+  const [extracted, setExtracted] = useState<SyllabusChapter[]>([]);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const request = useRef<AbortController>();
@@ -83,6 +84,7 @@ export function RevisionPlanEditor({ plan, savedItems, initialImport = false, on
       if (draft.scope !== 'full') return result;
       return result.map((item) => ({ ...item, selected: replaceMaterial || subjects.get(item.subject) !== false }));
     });
+    setExtracted(source === 'ai' ? chapters : []);
     setError('');
     setMessage(`Loaded ${chapters.length} chapters from the source. Review the subjects and portion below.`);
     setSource('none');
@@ -109,12 +111,12 @@ export function RevisionPlanEditor({ plan, savedItems, initialImport = false, on
       if ('error' in parsed) { setError(parsed.error ?? 'Could not read the outline.'); return; }
       addMaterial(parsed.subjects.flatMap(({ subject, entries }) => entries.map((entry) => newChapter(subject, entry))));
     }
-    if (source === 'gemini' && account && file) {
+    if (source === 'ai' && file) {
       const controller = new AbortController();
       request.current = controller;
       setBusy(true);
       try {
-        const chapters = await extractRevisionSyllabus(account.client, file, controller.signal);
+        const chapters = await extractRevisionSyllabus(ai.client, file, controller.signal);
         if (!controller.signal.aborted) addMaterial(chapters);
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Extraction failed.');
@@ -185,7 +187,7 @@ export function RevisionPlanEditor({ plan, savedItems, initialImport = false, on
             <Button type="button" size="sm" variant="outline" className="tracker-source-button" aria-pressed={source === 'profile'} onClick={() => chooseSource('profile')}><Layers3 size={17} aria-hidden="true" /> Sync from Syllabus Tracker</Button>
             <Button type="button" size="sm" variant="outline" className="tracker-source-button" aria-pressed={source === 'preset'} onClick={() => chooseSource('preset')}><Download size={17} aria-hidden="true" /> Load preset</Button>
             <Button type="button" size="sm" variant="outline" className="tracker-source-button" aria-pressed={source === 'paste'} onClick={() => chooseSource('paste')}><ClipboardPaste size={17} aria-hidden="true" /> Bulk paste</Button>
-            {account && <Button type="button" size="sm" variant="outline" className="tracker-source-button" aria-pressed={source === 'gemini'} onClick={() => chooseSource('gemini')}><Sparkles size={17} aria-hidden="true" /> Extract with Gemini</Button>}
+            {ai.available && <Button type="button" size="sm" variant="outline" className="tracker-source-button" aria-pressed={source === 'ai'} onClick={() => chooseSource('ai')}><Sparkles size={17} aria-hidden="true" /> Extract with AI</Button>}
           </div>
           {source === 'profile' && <label>Syllabus Tracker profile<Select aria-label="Syllabus Tracker profile" value={profileId} onChange={(event) => setProfileId(event.target.value)}>
             {db.students.filter((student) => getUseCase(student.useCase) === 'study').map((student) =>
@@ -202,14 +204,25 @@ export function RevisionPlanEditor({ plan, savedItems, initialImport = false, on
                 value={pasted} onChange={(event) => setPasted(event.target.value)} placeholder={'## Mathematics\n1. Algebra\n  Quadratic equations'} />
             </label>
           </div>}
-          {source === 'gemini' && <label>PDF or image <span className="text-xs font-normal text-text-secondary">Up to 20 MB. The file is sent to Gemini for extraction.</span>
+          {source === 'ai' && <label>PDF or image <span className="text-xs font-normal text-text-secondary">Up to 20 MB. AI reads the entire file. Remove personal details first.</span>
             <Input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" onChange={(event) => setFile(event.target.files?.[0])} />
           </label>}
+          {source === 'ai' && ai.message && !error && <p role="alert" className="text-sm text-danger-text">{ai.message}</p>}
           {source !== 'none' && items.length > 0 && <Selection label="Replace the current material with this source"
             checked={replaceMaterial} onChange={setReplaceMaterial} />}
-          {source !== 'none' && <Button type="button" size="sm" disabled={busy || (source === 'gemini' && !file)} onClick={() => void importMaterial()}>
-            {busy ? 'Extracting…' : source === 'gemini' ? 'Extract syllabus' : 'Load material'}
+          {source !== 'none' && <Button type="button" size="sm" disabled={busy || (source === 'ai' && (!file || !!ai.message))} onClick={() => void importMaterial()}>
+            {busy ? 'Extracting…' : source === 'ai' ? 'Extract syllabus' : 'Load material'}
           </Button>}
+          {extracted.length > 0 && <details className="text-sm">
+            <summary className="cursor-pointer font-bold">Review extracted chapters ({extracted.length})</summary>
+            <ul className="max-h-60 space-y-2 overflow-y-auto py-2">
+              {extracted.map(chapter => <li key={chapter.id} className="break-words">
+                <strong>{chapter.subject} · {[chapter.section, chapter.number, chapter.title].filter(Boolean).join(' ')}</strong>
+                <p>{chapter.topics.map(topic => topic.title).join(' · ')}</p>
+              </li>)}
+            </ul>
+            <p>Choose Selective Portion Test to select individual chapters and topics below.</p>
+          </details>}
           {message && <p role="status" className="text-xs text-text-secondary">{message}</p>}
         </section>
 

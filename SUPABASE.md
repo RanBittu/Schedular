@@ -21,11 +21,30 @@ Use `supabase db push` for unapplied migrations if you manage migration history 
 
 In **Table Editor**, verify that RLS is enabled for `profiles`, `student_profiles`, `planners`, `schedule_items`, `attendance`, `test_scores`, `todos`, `focus_sessions`, `revision_plans`, and `revision_items`. Reads are scoped to the account. Planner writes go through the authenticated RPC so they all use the same revision lock. Direct profile inserts are limited to the caller’s `user_id`.
 
+## Scheduler.ai and OpenRouter
+
+1. Create a restricted-budget key at [OpenRouter Keys](https://openrouter.ai/settings/keys). Keep it out of chat, browser settings, Netlify configuration and source control.
+2. For the signed-out loopback demo, add these lines to the ignored root `.env`. Restart `npm run dev`, open `/login` on localhost and choose Demo Sign-In. Use only a trusted development machine. This proxy has no account or database quota.
+
+   ```dotenv
+   SCHEDULER_ENABLE_AI=true
+   OPENROUTER_API_KEY=replace-with-your-secret
+   OPENROUTER_TEXT_MODEL=openrouter/free
+   OPENROUTER_VISION_MODEL=openrouter/free
+   OPENROUTER_FALLBACK_MODELS=
+   ```
+
+3. Signed-in requests always use the Supabase project selected by the public URL and anon key. For a local stack, apply the migrations and run `supabase functions serve scheduler-ai --env-file .env` with JWT verification enabled. Use a registered local user. For an authorized hosted installation, add the same variables under Supabase Dashboard → Edge Functions → Secrets. The project must also have the `scheduler-ai` function installed and the abuse-limits migration applied. No browser rebuild is needed for secret changes.
+4. The model settings are optional. Both default to `openrouter/free`. Only this router and explicit `:free` models are accepted. Paid entries are ignored. PDF imports request the free Cloudflare AI parser. For scanned pages, upload a PNG or JPEG if PDF text is missing. Available providers vary and may rate-limit requests. HTTP 402 indicates insufficient credits. Use a comma-separated list of up to two fallback model IDs that support both text and images. Optional `OPENROUTER_HTTP_REFERER` sets the attribution URL. The server selects models. Never prefix secrets with `VITE_`.
+5. In Dashboard → AI Quick Add, preview “Review notes tomorrow”, then cancel or apply and undo. Check Morning Brief or Evening Wrap, Daily Planner → Plan from notes, Timetable Studio → Import with AI, and Study → Revision Tracker → New Revision Plan → Extract with AI.
+
+The Edge Function reserves each upstream request through `scheduler_reserve_import` (12 per registered user per rolling hour, 120 sitewide per rolling day, shared with legacy imports). A retry without strict schema can consume a second reservation. Set `SCHEDULER_ENABLE_AI=false` to disable it. Missing configuration returns 503. OpenRouter receives the submitted text and category names or the entire selected file. Remove personal information first. Briefs use counts and dates and stay in memory per account, profile, mode, date and time of day.
+
 ## Retained schedule extraction backend
 
 The `schedule-ai` Edge Function and loopback-only Vite proxy are disabled by default. To enable the hosted backend for an authorized integration, set `SCHEDULER_ENABLE_SCHEDULE_IMPORT=true` and `GEMINI_API_KEY` in Supabase Edge Function secrets. The hosted function requires a registered user’s token and enforces the quota in the abuse-limits migration. It sends the uploaded document to Google Gemini for extraction. For local backend testing, use the same two unprefixed variables in the project’s ignored `.env` file.
 
-For Revision Tracker PDF and image extraction in a local Supabase Functions environment, set `SCHEDULER_ENABLE_SYLLABUS_IMPORT=true` and `GEMINI_API_KEY` in the Edge Function environment. The syllabus mode uses the same authentication, size limits and shared quota. It has its own enable flag, so it can run while timetable extraction is disabled.
+For older clients using the legacy syllabus endpoint, set `SCHEDULER_ENABLE_SYLLABUS_IMPORT=true` and `GEMINI_API_KEY` in the Edge Function environment. The syllabus mode uses the same authentication, size limits and shared quota. It has its own enable flag, so it can run while timetable extraction is disabled.
 
 ## Configure sign-in
 

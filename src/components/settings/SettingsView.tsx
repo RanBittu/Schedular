@@ -61,7 +61,7 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
     { id: 'categories', label: workspaceLabels.categories, icon: Tags, description: `Manage the ${workspaceLabels.categories.toLowerCase()} you use across your workspace.`,
       terms: 'categories subjects projects rename color' },
     { id: 'preferences', label: 'Preferences', icon: SlidersHorizontal, description: 'Set your appearance, focus defaults, and daily habits.',
-      terms: `appearance theme dark light timer duration ringtone pomodoro cycle breaks browser notifications task rollover target test score ${mobile ? 'mobile bottom bar navigation shortcuts' : ''} ${isMobilePwa ? 'focus lock strict regain accountability pwa' : ''} ${useCase === 'study' ? 'cbse class 10 hindi english course cuet competitive exam preset stream subjects' : ''}` },
+      terms: `appearance theme dark light timer duration ringtone mute sound pomodoro cycle breaks browser notifications task rollover target test score ${mobile ? 'mobile bottom bar navigation shortcuts' : ''} ${isMobilePwa ? 'focus lock strict accountability pwa grace pause' : ''} ${useCase === 'study' ? 'cbse class 10 hindi english course cuet competitive exam preset stream subjects' : ''}` },
     { id: 'account', label: 'Account & sync', icon: Cloud, description: 'Review sign-in details and how your data is saved.',
       terms: 'email cloud sync local import reset delete account sign out backup export JSON calendar ics' },
   ] as const;
@@ -109,7 +109,7 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
               <Icon size={18} aria-hidden="true" /><span>{label}</span><ChevronRight size={14} aria-hidden="true" />
             </button>
           ))}
-          {visibleSections.length === 0 && <p role="status" className="settings-detail p-2">No matching settings.</p>}
+          {visibleSections.length === 0 && <p role="status" className="settings-detail p-2">No matching settings. <button type="button" className="min-h-11 underline" onClick={() => setQuery('')}>Clear search</button></p>}
         </nav>
       </aside>
       <section ref={panel} className="settings-panel" aria-labelledby="settings-category-heading">
@@ -161,7 +161,7 @@ function Preferences({ mobile }: { mobile: boolean }) {
   return <div id="planner-preferences" tabIndex={-1}>
     <label className="settings-row settings-feature">
       <Moon size={19} aria-hidden="true" />
-      <span><strong>Dark mode</strong><span className="settings-detail">Save the dark palette for this browser across Scheduler.</span></span>
+      <span><strong>Dark mode</strong><span className="settings-detail">Save the dark palette for this browser across Scheduler.ai.</span></span>
       <input type="checkbox" role="switch" aria-label="Dark mode" checked={isDark} onChange={(event) => {
         const next = event.target.checked ? 'dark' : 'light';
         setTheme(next);
@@ -184,6 +184,8 @@ function Preferences({ mobile }: { mobile: boolean }) {
               setRingtoneDuration(value);
               queue('ringtone', value && validity.valid ? () => updateSettings({ focusRingtoneSeconds: valueAsNumber }) : undefined);
             }} />
+          {!/^[0-9]+$/.test(ringtoneDuration) || +ringtoneDuration < 1 || +ringtoneDuration > maxFocusRingtoneSeconds
+            ? <span role="status" className="block text-xs text-danger-text">Enter 1–{maxFocusRingtoneSeconds} whole seconds to save.</span> : null}
         </label>
         {useCase === 'study' && <label className="block text-sm font-semibold">Target test score (%)
           <Input className="mt-1" type="number" min={0} max={100} value={target}

@@ -6,7 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { getSubjectCatalog, rewriteSubjectReferences, subjectKey } from '@/services/subjectCategories';
 import { getUseCase } from '@/services/workspaceModes';
-import { emptyTimetable, overlappingTimeRow, timetableDays, weekdays } from '@/services/timetable';
+import { emptyTimetable, timetableDays, weekdays } from '@/services/timetable';
 import { timetableOccurrenceId } from '@/services/timetablePlanner';
 import type { TimetableSchedule, WeeklyTimetable } from '@/types/timetable';
 import { maxProfilesPerAccount, profileLimitMessage, workspaceSettings } from '@/services/workspaceDefaults';
@@ -291,27 +291,13 @@ function mergeSchedule(base: TimetableSchedule, local: TimetableSchedule, remote
       if (slot) slots[day] = slot;
       else delete slots[day];
     }
-    return [{ id: remoteRow.id, start: time.start, end: time.end, slots }];
+    const position = localRow.position === baseRow.position ? remoteRow.position : localRow.position;
+    return [{ ...remoteRow, start: time.start, end: time.end, position, slots }];
   });
-  // A concurrent move can occupy the requested time. Keep both rows and their slot edits.
-  let restored: boolean;
-  do {
-    restored = false;
-    for (const row of rows) {
-      const original = remoteRows.get(row.id)!;
-      if (row.start === original.start && row.end === original.end) continue;
-      if (!overlappingTimeRow(rows, row, row.id)) continue;
-      row.start = original.start;
-      row.end = original.end;
-      restored = true;
-    }
-  } while (restored);
 
+  // Rows with matching times are independent periods. Only IDs identify a row.
   for (const row of local.rows) {
-    if (baseRows.has(row.id) || remoteRows.has(row.id)) continue;
-    const index = rows.findIndex(({ start, end }) => start === row.start && end === row.end);
-    if (index === -1) rows.push(row);
-    else rows[index] = { ...rows[index], slots: { ...row.slots, ...rows[index].slots } };
+    if (!baseRows.has(row.id) && !remoteRows.has(row.id)) rows.push(row);
   }
   const week = same(timetableDays(base), timetableDays(local)) ? remote : local;
   const customPresets = mergePresets(base.customPresets, local.customPresets, remote.customPresets);

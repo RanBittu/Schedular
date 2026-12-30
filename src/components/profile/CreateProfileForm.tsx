@@ -82,7 +82,7 @@ export function CreateProfileForm({ initialName = '', onCreate, onCancel }: {
 
   return (
     <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-      {!isAdditionalProfile && <a href="/" className="inline-flex items-center gap-1.5 text-sm font-bold"><SchedulerLogo size={26} /> Scheduler</a>}
+      {!isAdditionalProfile && <a href="/" className="inline-flex items-center gap-1.5 text-sm font-bold"><SchedulerLogo size={26} /> Scheduler.ai</a>}
       <div ref={title} tabIndex={-1}>
         <p className="text-xs font-bold uppercase tracking-widest text-text-muted">Step {step + 1} of {steps.length}</p>
         {!isAdditionalProfile && <h1 className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">Create your profile</h1>}

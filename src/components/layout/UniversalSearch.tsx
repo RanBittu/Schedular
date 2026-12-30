@@ -1,3 +1,5 @@
+import { DraftModal, useAiWorkspace } from '@/components/ai/AiDrafts';
+import { Button } from '@/components/ui/Primitives';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Search, X } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
@@ -10,6 +12,8 @@ const pageSize = 24;
 
 export function UniversalSearch({ onSelect }: { onSelect: (destination: SearchResult['destination']) => void }) {
   const workspace = useScheduler();
+  const ai = useAiWorkspace();
+  const [draftKey, setDraftKey] = useState('');
   const { isDark } = useTheme();
   const signedIn = Boolean(useAccount());
   const { db, activeStudent, useCase, plannerModes, hasAcademicTracking, workspaceLabels, studentStudyDays,
@@ -67,7 +71,7 @@ export function UniversalSearch({ onSelect }: { onSelect: (destination: SearchRe
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
     if (!open) {
-      if (event.target === input.current && event.key === 'ArrowDown') {
+      if (event.target === input.current && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
         event.preventDefault();
         setOpen(true);
       }
@@ -80,6 +84,11 @@ export function UniversalSearch({ onSelect }: { onSelect: (destination: SearchRe
     } else if (event.key === 'Enter' && event.target === input.current && results[0]) {
       event.preventDefault();
       select(results[0].destination);
+    } else if ((event.key === 'Home' || event.key === 'End') && event.target !== input.current) {
+      const buttons = container.current?.querySelectorAll<HTMLButtonElement>('[data-search-result]');
+      if (!buttons?.length) return;
+      event.preventDefault();
+      buttons[event.key === 'Home' ? 0 : buttons.length - 1].focus();
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       const buttons = Array.from(container.current?.querySelectorAll<HTMLButtonElement>('[data-search-result]') ?? []);
       if (!buttons.length) return;
@@ -90,7 +99,9 @@ export function UniversalSearch({ onSelect }: { onSelect: (destination: SearchRe
     }
   };
 
-  return <div ref={container} className="topbar-search relative min-w-0 flex-1" onKeyDown={onKeyDown}
+  return <>
+    {ai.available && draftKey === ai.key && <DraftModal initial={query} dump={false} close={() => setDraftKey('')} />}
+    <div ref={container} className="topbar-search relative min-w-0 flex-1" onKeyDown={onKeyDown}
     onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
     <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 hidden size-4 -translate-y-1/2 text-text-secondary min-[360px]:block" />
     <input type="text" ref={input} value={query} aria-label="Universal Search"
@@ -98,16 +109,20 @@ export function UniversalSearch({ onSelect }: { onSelect: (destination: SearchRe
       autoComplete="off" placeholder="Search…"
       onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={(event) => updateQuery(event.target.value)}
       className={cn('topbar-search-input min-h-11 w-full rounded-full py-2 pl-2.5 text-base min-[360px]:pl-10 sm:text-sm',
-        query ? 'pr-8 min-[360px]:pr-10' : 'pr-2 xl:pr-16')} />
+        query ? 'pr-12' : 'pr-2 xl:pr-16')} />
     {query ? <button type="button" aria-label="Clear search" onClick={() => { updateQuery(''); input.current?.focus(); }}
-      className="absolute right-1 top-1/2 grid h-11 w-7 -translate-y-1/2 place-items-center rounded-full text-text-secondary hover:bg-bg-card min-[360px]:w-8">
+      className="absolute right-1 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full text-text-secondary hover:bg-bg-card">
       <X size={15} aria-hidden="true" />
     </button> : <kbd aria-hidden="true" className="topbar-shortcut pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 xl:inline">{shortcut}</kbd>}
 
     {open && <div id={resultsId} className="topbar-popover absolute left-0 top-full z-30 mt-2 max-h-[55dvh] w-[min(34rem,calc(100vw-1.5rem))] overflow-y-auto overscroll-contain p-2 lg:max-h-[65dvh]"
       aria-label="Search results">
+      {ai.available && <Button variant="ghost" data-search-result onClick={() => {
+        setOpen(false);
+        setDraftKey(ai.key);
+      }}>AI Quick Add</Button>}
       <p role="status" className="px-2.5 py-1.5 text-xs font-semibold text-text-secondary">
-        {query.trim() ? results.length ? results.length + (results.length === 1 ? ' result' : ' results') : 'No matching results' : 'Quick actions and workspace pages'}
+        {query.trim() ? results.length ? results.length + (results.length === 1 ? ' result' : ' results') : 'No matches. Try a category, date, note or profile name.' : 'Quick actions and workspace pages'}
       </p>
       {results.slice(0, limit).map(({ id, title, detail, group, destination, icon: Icon }) => (
         <button key={id} type="button" data-search-result onClick={() => select(destination)}
@@ -123,9 +138,9 @@ export function UniversalSearch({ onSelect }: { onSelect: (destination: SearchRe
       {results.length > limit && <button type="button" data-search-result
         onClick={() => {
           setLimit(limit + pageSize);
-          requestAnimationFrame(() => container.current?.querySelectorAll<HTMLButtonElement>('[data-search-result]')[limit]?.focus());
+          requestAnimationFrame(() => container.current?.querySelectorAll<HTMLButtonElement>('[data-search-result]')[limit + Number(ai.available)]?.focus());
         }}
         className="topbar-result min-h-11 w-full rounded-xl text-sm font-semibold text-success-text">Show more results</button>}
     </div>}
-  </div>;
+  </div></>;
 }

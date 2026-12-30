@@ -44,10 +44,10 @@ export function FeedbackForm() {
 
   return (
     <section id="feedback" className="lp-section lp-wrap" aria-labelledby="feedback-title">
-      <div className="rounded-[1.75rem] border border-border-subtle bg-bg-card p-5 sm:p-8">
-        <h2 id="feedback-title" className="text-3xl font-extrabold tracking-tight sm:text-4xl">Share feedback</h2>
-        <p className="mt-2 text-sm text-text-secondary">Tell us what’s working, what got in your way, or what you’d like to see added. Your message and any contact details you add go to the Scheduler feedback team.</p>
-        <form className="mt-5 max-w-2xl space-y-4" onSubmit={(event) => void submit(event)}>
+      <div className="lp-feedback lp-reveal">
+        <div><h2 id="feedback-title">Share <em>feedback</em></h2>
+        <p className="mt-2 text-sm text-text-secondary">Tell us what’s working, what got in your way, or what you’d like to see added. Your message and any contact details you add go to the Scheduler.ai feedback team.</p></div>
+        <form className="min-w-0 space-y-4" onSubmit={(event) => void submit(event)}>
           <fieldset disabled={!supabase || sending} className="min-w-0 space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-sm font-semibold">Name <span className="font-normal text-text-secondary">(optional)</span>
