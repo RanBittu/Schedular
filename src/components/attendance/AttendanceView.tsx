@@ -13,6 +13,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  List,
   Palmtree,
   Pencil,
   Trash2,
@@ -24,6 +25,7 @@ import { AttendanceStatus } from '@/types/scheduler';
 import { RequiredMark, Badge, Button, Card, Input, Modal, Select } from '@/components/ui/Primitives';
 import { formatDisplayDate, getDayName, isIsoCalendarDate, toIsoDate } from '@/utils/dateUtils';
 import { cn } from '@/utils/cn';
+import { AttendanceCalendar, type AttendanceDay } from './AttendanceCalendar';
 import './attendance.css';
 
 type AttendanceFilter = 'all' | 'present' | 'absent' | 'holiday' | 'unmarked';
@@ -43,6 +45,9 @@ export function AttendanceView() {
     today,
   } = useScheduler();
 
+  const [view, setView] = useState<'list' | 'calendar'>('list');
+  const [selected, setSelected] = useState<Set<string> | null>(null);
+  const [anchor, setAnchor] = useState('');
   const [newestFirst, setNewestFirst] = useState(false);
   const [localSearch, setLocalSearch] = useState('');
   const statusOptions = [
@@ -57,7 +62,7 @@ export function AttendanceView() {
   const [statisticsDate, setStatisticsDate] = useState('');
   const [quickDate, setQuickDate] = useState(toIsoDate(new Date()));
   const [quickNote, setQuickNote] = useState('');
-  const [editing, setEditing] = useState<{ date: string; status: AttendanceStatus; notes: string }>();
+  const [editing, setEditing] = useState<{ date: string; status: AttendanceStatus | null; notes: string }>();
 
   // Dashboard navigation can hand off a specific attendance view. Manual navigation
   // resets the shared intent to "all", so a previous card click never leaks forward.
@@ -79,6 +84,9 @@ export function AttendanceView() {
 
   const effectiveQuery = localSearch.trim().toLowerCase();
 
+  const selectedStatisticsDate = statisticsDate || today;
+  const month = selectedStatisticsDate.slice(0, 7);
+
   // Merge all dates from attendanceRecords and studyDays so every scheduled date can be marked
   const mergedRows = useMemo(() => {
     const attByDate = new Map(studentAttendance.map((r) => [r.date, r]));
@@ -93,10 +101,17 @@ export function AttendanceView() {
       studyByDate.set(d.date, entry);
     });
 
-    const allDates = new Set<string>([
-      ...attByDate.keys(),
-      ...studyByDate.keys(),
-    ]);
+    const allDates = new Set<string>();
+    if (view === 'list') {
+      attByDate.forEach((_, date) => allDates.add(date));
+      studyByDate.forEach((_, date) => allDates.add(date));
+    } else {
+      const last = new Date(`${month}-01T12:00:00`);
+      last.setMonth(last.getMonth() + 1, 0);
+      for (let day = 1; day <= last.getDate(); day++) {
+        allDates.add(`${month}-${String(day).padStart(2, '0')}`);
+      }
+    }
 
     return Array.from(allDates)
       .map((date) => {
@@ -111,9 +126,7 @@ export function AttendanceView() {
           subjects: study?.subjects ?? [],
         };
       });
-  }, [studentAttendance, studentStudyDays]);
-
-  const selectedStatisticsDate = statisticsDate || today;
+  }, [studentAttendance, studentStudyDays, month, view]);
   const stats = useMemo(() => attendanceStatistics(studentAttendance, statisticsPeriod, selectedStatisticsDate),
     [studentAttendance, statisticsPeriod, selectedStatisticsDate]);
   const statisticsTitle = useCase === 'study' ? 'Attendance statistics' : 'Check-in statistics';
@@ -143,8 +156,40 @@ export function AttendanceView() {
         if (!hay.includes(effectiveQuery)) return false;
       }
       return true;
-    }).sort((a, b) => newestFirst ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date));
-  }, [mergedRows, statusFilter, effectiveQuery, newestFirst]);
+    }).sort((a, b) => view === 'list' && newestFirst ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date));
+  }, [mergedRows, statusFilter, effectiveQuery, newestFirst, view]);
+
+  const clearFilters = () => { setStatusFilter('all'); setLocalSearch(''); };
+  const resetSelection = (enabled: boolean) => {
+    setSelected(enabled ? new Set() : null);
+    setAnchor('');
+  };
+  const selectDay = (row: AttendanceDay, range: boolean) => {
+    if (!selected) {
+      setEditing({ date: row.date, status: row.status, notes: row.notes });
+      return;
+    }
+    const next = new Set(selected);
+    if (range && anchor && filteredRows.some(day => day.date === anchor)) {
+      const [start, end] = [anchor, row.date].sort();
+      for (const day of filteredRows) {
+        if (day.date >= start && day.date <= end) next.add(day.date);
+      }
+    } else {
+      if (next.has(row.date)) next.delete(row.date);
+      else next.add(row.date);
+      setAnchor(row.date);
+    }
+    setSelected(next);
+  };
+  const hiddenCount = selected ? selected.size - filteredRows.filter(row => selected.has(row.date)).length : 0;
+  const markSelected = (status: AttendanceStatus) => {
+    if (!selected?.size) return;
+    setAttendance([...selected], status);
+    resetSelection(false);
+  };
+  const editingDay = editing && mergedRows.find(row => row.date === editing.date);
+  const hasRecord = editing && studentAttendance.some(record => record.date === editing.date);
 
   const handleQuickMark = (status: AttendanceStatus) => {
     if (!quickDate) return;
@@ -157,7 +202,7 @@ export function AttendanceView() {
 
   return (
     <div className="touch-controls space-y-5">
-      <header className="attendance-header flex items-center justify-between gap-x-6 gap-y-4 rounded-[20px] border border-border-subtle p-4 sm:p-5">
+      <header className="attendance-header flex flex-wrap items-center justify-between gap-x-6 gap-y-4 rounded-[20px] border border-border-subtle p-4 sm:p-5">
         <div className="flex min-w-0 items-center gap-3 sm:gap-4">
           <span className="grid size-11 shrink-0 place-items-center rounded-2xl border border-accent-primary/30 bg-bg-main/70 text-holiday-text sm:size-14">
             <CalendarCheck2 size={23} aria-hidden="true" />
@@ -284,17 +329,43 @@ export function AttendanceView() {
           onChange={setStatusFilter} options={statusOptions} />
       </FilterBar>
 
-      {/* Attendance Table */}
+      {selected && <div className="attendance-selection sticky top-1 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-accent-primary bg-bg-card p-2 shadow-md">
+        <span role="status" className="mr-auto px-1 text-xs font-bold">
+          {selected.size} selected{hiddenCount > 0 && ` (${hiddenCount} hidden)`}
+        </span>
+        {selected.size > 0 && <>
+          <Button size="sm" variant="outline" onClick={() => resetSelection(true)}>Clear Selection</Button>
+          <div className="flex grow basis-64 gap-1">
+            <Button className="flex-1 px-1" size="sm" onClick={() => markSelected('present')}>{workspaceLabels.present}</Button>
+            <Button className="flex-1 px-1" size="sm" variant="danger" onClick={() => markSelected('absent')}>{workspaceLabels.absent}</Button>
+            <Button className="flex-1 px-1" size="sm" variant="secondary" onClick={() => markSelected('holiday')}>Holiday</Button>
+          </div>
+        </>}
+        {!selected.size && <span className="text-xs text-text-secondary">Tap dates or Shift-click a range.</span>}
+      </div>}
       <Card id="attendance-history" tabIndex={-1} className="tracker-panel min-w-0 overflow-hidden">
-        <div className="flex items-center justify-between gap-2 border-b border-border-subtle px-4 py-3 sm:px-5">
-          <SectionHeading title="Attendance history" icon={CalendarCheck2}
+        <div className="attendance-toolbar grid items-center gap-3 border-b border-border-subtle px-3 py-3 sm:px-5">
+          <div role="group" aria-label="Attendance view" className="attendance-switch" data-view={view}>
+            <button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}>
+              <List size={16} aria-hidden="true" /> List
+            </button>
+            <button type="button" aria-pressed={view === 'calendar'} onClick={() => setView('calendar')}>
+              <CalendarDays size={16} aria-hidden="true" /> Calendar
+            </button>
+          </div>
+          <SectionHeading title={view === 'calendar' ? 'Attendance calendar' : 'Attendance history'} icon={CalendarCheck2}
             detail={`${filteredRows.length} ${filteredRows.length === 1 ? 'date' : 'dates'} shown`} />
+          <Button size="sm" variant={selected ? 'primary' : 'outline'} aria-pressed={!!selected}
+            onClick={() => resetSelection(!selected)}>{selected ? 'Done' : 'Select Days'}</Button>
+        </div>
+        {view === 'calendar' ? <AttendanceCalendar month={month} today={today} rows={mergedRows} matches={filteredRows}
+          labels={{ present: workspaceLabels.present, absent: workspaceLabels.absent, holiday: 'Holiday', unmarked: 'Unmarked' }}
+          selected={selected} onMonth={setStatisticsDate} onDay={selectDay} clearFilters={clearFilters} /> : <>
           <Button type="button" variant="outline" size="sm" onClick={toggleDateOrder}
             aria-label={newestFirst ? 'Newest first. Sort oldest first' : 'Oldest first. Sort newest first'}
-            className="shrink-0 whitespace-nowrap px-2.5 lg:hidden">
+            className="my-1 ml-3 whitespace-nowrap px-2.5 lg:hidden">
             {newestFirst ? 'Newest first' : 'Oldest first'}
           </Button>
-        </div>
         <div className="hidden lg:block">
           <div className="tracker-sort-mobile border-b border-[#EDE6D0] bg-[#FAEDCD]/65 text-xs font-bold text-[#6B705C] dark:border-border-subtle dark:bg-bg-elevated dark:text-text-secondary">
             {dateSortButton}
@@ -312,18 +383,18 @@ export function AttendanceView() {
                   </div>
                 </th>
                 <th scope="col" role="columnheader" className="px-4 py-3.5">Planned Schedule</th>
-                <th scope="col" role="columnheader" className="px-4 py-3.5">{useCase === 'study' ? 'Mark Attendance' : 'Mark Check-in'}</th>
+                {!selected && <th scope="col" role="columnheader" className="px-4 py-3.5">{useCase === 'study' ? 'Mark Attendance' : 'Mark Check-in'}</th>}
                 <th scope="col" role="columnheader" className="px-4 py-3.5">Status</th>
-                <th scope="col" role="columnheader" className="px-4 py-3.5 text-right">Clear</th>
+                {!selected && <th scope="col" role="columnheader" className="px-4 py-3.5 text-right">Clear</th>}
               </tr>
             </thead>
             <tbody role="rowgroup" className="divide-y divide-[#EDE6D0] dark:divide-border-subtle">
               {filteredRows.length === 0 ? (
                 <tr role="row">
-                  <td role="cell" colSpan={5} className="px-6 py-12 text-center text-sm text-[#6B705C] dark:text-text-secondary">
+                  <td role="cell" colSpan={selected ? 3 : 5} className="px-6 py-12 text-center text-sm text-[#6B705C] dark:text-text-secondary">
                     {statusFilter !== 'all' || localSearch ? <>No dates match your filters.
                       <Button type="button" size="sm" variant="outline" className="mx-auto mt-2 flex"
-                        onClick={() => { setStatusFilter('all'); setLocalSearch(''); }}>Clear filters</Button>
+                        onClick={clearFilters}>Clear filters</Button>
                     </> : 'Use the quick logger above to record attendance for any date.'}
                   </td>
                 </tr>
@@ -336,8 +407,11 @@ export function AttendanceView() {
                   return (
                     <tr role="row"
                       key={row.date}
+                      onClick={selected ? event => selectDay(row, event.shiftKey) : undefined}
                       className={cn(
                         'transition-colors',
+                        selected && 'cursor-pointer select-none',
+                        selected?.has(row.date) && 'attendance-selected',
                         isPresent &&
                           'bg-[#E9EDC9]/45 hover:bg-[#E9EDC9]/65 dark:bg-success-bg/65 dark:hover:bg-success-bg',
                         isAbsent &&
@@ -348,6 +422,8 @@ export function AttendanceView() {
                       )}
                     >
                       <td role="cell" data-label="Date & day" className="px-4 py-3.5 whitespace-nowrap">
+                        {selected && <input type="checkbox" className="float-left mr-2 mt-1 size-5 accent-[#536044]"
+                          aria-label={`Select ${formatDisplayDate(row.date)}`} checked={selected.has(row.date)} readOnly />}
                         <p className="text-xs font-bold text-[#2B2D26] dark:text-text-primary">
                           {formatDisplayDate(row.date)}
                         </p>
@@ -380,7 +456,7 @@ export function AttendanceView() {
                         )}
                       </td>
 
-                      <td role="cell" data-label="Mark attendance" className="px-4 py-3.5 whitespace-nowrap">
+                      {!selected && <td role="cell" data-label="Mark attendance" className="px-4 py-3.5 whitespace-nowrap">
                         <div className="inline-flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
@@ -430,7 +506,7 @@ export function AttendanceView() {
                             Holiday
                           </button>
                         </div>
-                      </td>
+                      </td>}
 
                       <td role="cell" data-label="Status" className="px-4 py-3.5 whitespace-nowrap">
                         {isPresent && (
@@ -459,7 +535,7 @@ export function AttendanceView() {
                         )}
                       </td>
 
-                      <td role="cell" data-wide className="px-4 py-3.5 text-right">
+                      {!selected && <td role="cell" data-wide className="px-4 py-3.5 text-right">
                         {row.status ? (
                           <div className="inline-flex flex-wrap items-center gap-1">
                             <Button size="sm" variant="outline" aria-label={`Edit attendance for ${formatDisplayDate(row.date)}`}
@@ -476,7 +552,7 @@ export function AttendanceView() {
                         ) : (
                           <span className="text-xs text-[#6B705C]/40 dark:text-text-secondary">—</span>
                         )}
-                      </td>
+                      </td>}
                     </tr>
                   );
                 })
@@ -484,17 +560,23 @@ export function AttendanceView() {
             </tbody>
           </table>
         </div>
+        </>}
       </Card>
       {editing && <Modal open title={useCase === 'study' ? 'Edit attendance' : 'Edit check-in'}
         subtitle={formatDisplayDate(editing.date)} onClose={() => setEditing(undefined)}>
         <form className="space-y-3" onSubmit={(event) => {
           event.preventDefault();
+          if (!editing.status) return;
           setAttendance(editing.date, editing.status, editing.notes);
           setEditing(undefined);
         }}>
+          {editingDay && <p className="break-words text-sm text-text-secondary">
+            {editingDay.day} · {editingDay.sessionCount ? `${editingDay.sessionCount} scheduled · ${editingDay.subjects.join(', ')}` : 'No sessions scheduled'}
+          </p>}
           <label className="block text-sm font-semibold">Status
-            <Select className="mt-1" value={editing.status}
+            <Select className="mt-1" required value={editing.status ?? ''}
               onChange={(event) => setEditing({ ...editing, status: event.target.value as AttendanceStatus })}>
+              <option value="" disabled>Unmarked</option>
               <option value="present">{workspaceLabels.present}</option>
               <option value="absent">{workspaceLabels.absent}</option>
               <option value="holiday">Holiday</option>
@@ -504,9 +586,11 @@ export function AttendanceView() {
             <textarea className="mt-1 min-h-24 w-full rounded-xl border border-border-subtle bg-bg-main p-3"
               value={editing.notes} maxLength={2000} onChange={(event) => setEditing({ ...editing, notes: event.target.value })} />
           </label>
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
+            {hasRecord && <Button type="button" variant="danger" className="mr-auto"
+              onClick={() => { setAttendance(editing.date, null); setEditing(undefined); }}>Clear attendance</Button>}
             <Button type="button" variant="outline" onClick={() => setEditing(undefined)}>Cancel</Button>
-            <Button type="submit">Save changes</Button>
+            <Button type="submit" disabled={!editing.status}>Save changes</Button>
           </div>
         </form>
       </Modal>}

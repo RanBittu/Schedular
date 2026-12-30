@@ -4,7 +4,7 @@ import { WorkspaceExports } from './WorkspaceExports';
 import { openSearchSection, useSearchRequest } from '@/components/layout/searchNavigation';
 import { useAutoSave } from '@/hooks/useAutoSave';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, Cloud, Moon, PanelsTopLeft, Search, SlidersHorizontal, Tags, UserRound } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Cloud, History, Info, Moon, PanelsTopLeft, Search, SlidersHorizontal, Tags, UserRound } from 'lucide-react';
 import { useScheduler } from '@/store/SchedulerContext';
 import { useTheme } from '@/store/ThemeContext';
 import { SignOutButton } from '@/components/auth/SignOutButton';
@@ -34,17 +34,22 @@ function categoryForTarget(id: string): SettingsCategory {
   return 'profile';
 }
 
-export function SettingsView({ onBack }: { onBack: () => void }) {
-  const { activeStudent, useCase, workspaceLabels } = useScheduler();
-  const [selected, setSelected] = useState<SettingsCategory>('profile');
+export function SettingsView({ onBack, onOpenChanges }: { onBack: () => void; onOpenChanges: () => void }) {
+  const { activeStudent, useCase, workspaceLabels, setActiveView } = useScheduler();
+  const [selected, setSelected] = useState<SettingsCategory | null>(null);
   const [query, setQuery] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
   const [mobile, setMobile] = useState(() => window.matchMedia('(width < 1024px)').matches);
+  const showMenu = mobile && !selected;
+  const current = selected ?? 'profile';
   const isMobilePwa = useIsMobilePwa();
   const destination = useRef<string>();
   const panel = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { title.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    title.current?.focus({ preventScroll: true });
+    if (mobile) title.current?.closest('.workspace-scroll')?.scrollTo(0, 0);
+  }, [mobile, selected]);
   useEffect(() => {
     const viewport = window.matchMedia('(width < 1024px)');
     const update = () => setMobile(viewport.matches);
@@ -65,16 +70,25 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
     { id: 'account', label: 'Account & sync', icon: Cloud, description: 'Review sign-in details and how your data is saved.',
       terms: 'email cloud sync local import reset delete account sign out backup export JSON calendar ics' },
   ] as const;
-  const section = sections.find(({ id }) => id === selected) ?? sections[0];
+  const section = sections.find(({ id }) => id === current) ?? sections[0];
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const visibleSections = sections.filter(({ label, terms }) =>
-    words.every((word) => `${label} ${terms}`.toLowerCase().includes(word)));
+  const matches = (value: string) => words.every((word) => value.toLowerCase().includes(word));
+  const visibleSections = sections.filter(({ label, terms }) => matches(`${label} ${terms}`));
+  const showChanges = matches('App Changes Log updates history');
+  const search = (
+    <label className="settings-search">
+      <Search size={mobile ? 20 : 17} aria-hidden="true" />
+      <input type="search" aria-label="Search settings" placeholder="Search settings" value={query}
+        onChange={(event) => setQuery(event.target.value)} />
+    </label>
+  );
+  const empty = <p role="status" className="settings-detail p-2">No matching settings. <button type="button" className="min-h-11 underline" onClick={() => setQuery('')}>Clear search</button></p>;
 
   useSearchRequest('settings', (request) => {
     if (request.kind !== 'section') return;
     const category = categoryForTarget(request.id);
     setQuery('');
-    if (category === selected) openSearchSection(request.id);
+    if (!showMenu && category === current) openSearchSection(request.id);
     else {
       destination.current = request.id;
       setSelected(category);
@@ -90,17 +104,42 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="settings-layout">
-      <aside className="settings-rail">
+      {mobile ? <>
+        <header className="settings-mobile-header">
+          <button type="button" aria-label={showMenu ? 'Back to workspace' : 'Back to Settings'}
+            onClick={showMenu ? onBack : () => setSelected(null)}><ArrowLeft size={22} /></button>
+          <h1 ref={title} tabIndex={-1} id="settings-category-heading">{showMenu ? 'Settings' : section.label}</h1>
+          <button type="button" aria-label="Open User Guide" onClick={() => setActiveView('guide')}><Info size={21} /></button>
+        </header>
+        {showMenu && <>
+          <nav className="settings-mobile-menu" aria-label="Settings categories">
+            {([['account', 'profile'], ['preferences'], ['features', 'categories']] as SettingsCategory[][]).map(group => {
+              const rows = group.flatMap(key => visibleSections.filter(item => item.id === key));
+              return rows.length > 0 && <div key={group[0]}>
+                {rows.map(({ id, label, icon: Icon }) => (
+                  <button type="button" key={id} onClick={() => setSelected(id)}>
+                    <Icon size={21} aria-hidden="true" />
+                    <span>{label}{id === 'preferences' && <small>Appearance, timer and mobile shortcuts</small>}</span>
+                    {id === 'profile' && <span className="truncate">{activeStudent.name}</span>}
+                    <ChevronRight size={17} aria-hidden="true" />
+                  </button>
+                ))}
+              </div>;
+            })}
+            {showChanges && <div><button type="button" onClick={onOpenChanges}>
+              <History size={21} aria-hidden="true" /><span>App Changes Log</span><ChevronRight size={17} aria-hidden="true" />
+            </button></div>}
+            {!showChanges && !visibleSections.length && empty}
+          </nav>
+          <div className="settings-mobile-search">{search}</div>
+        </>}
+      </> : <aside className="settings-rail">
         <button type="button" className="settings-back" onClick={onBack}><ArrowLeft size={17} aria-hidden="true" /> Back to workspace</button>
         <h1 ref={title} tabIndex={-1}>Settings</h1>
-        <label className="settings-search">
-          <Search size={17} aria-hidden="true" />
-          <input type="search" aria-label="Search settings" placeholder="Search settings" value={query}
-            onChange={(event) => setQuery(event.target.value)} />
-        </label>
+        {search}
         <nav aria-label="Settings categories">
           {visibleSections.map(({ id, label, icon: Icon }) => (
-            <button type="button" key={id} aria-current={selected === id ? 'true' : undefined}
+            <button type="button" key={id} aria-current={current === id ? 'true' : undefined}
               onClick={() => {
                 setQuery('');
                 setSelected(id);
@@ -109,16 +148,16 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
               <Icon size={18} aria-hidden="true" /><span>{label}</span><ChevronRight size={14} aria-hidden="true" />
             </button>
           ))}
-          {visibleSections.length === 0 && <p role="status" className="settings-detail p-2">No matching settings. <button type="button" className="min-h-11 underline" onClick={() => setQuery('')}>Clear search</button></p>}
+          {visibleSections.length === 0 && empty}
         </nav>
-      </aside>
-      <section ref={panel} className="settings-panel" aria-labelledby="settings-category-heading">
+      </aside>}
+      {!showMenu && <section ref={panel} className="settings-panel" aria-labelledby="settings-category-heading">
         <div className="settings-content">
           <header className="settings-heading">
-            <h2 id="settings-category-heading">{section.label}</h2>
+            {!mobile && <h2 id="settings-category-heading">{section.label}</h2>}
             <p className="settings-detail">{section.description}</p>
           </header>
-          {selected === 'profile' && <>
+          {current === 'profile' && <>
             <div className="settings-row mb-4">
               <div className="flex min-w-0 items-center gap-3">
                 <ProfileAvatar avatar={activeStudent.avatar} initials={activeStudent.initials}
@@ -131,12 +170,12 @@ export function SettingsView({ onBack }: { onBack: () => void }) {
             </div>
             <WorkspacePreferences />
           </>}
-          {selected === 'features' && <WorkspaceFeatures />}
-          {selected === 'categories' && <SubjectManager key={useCase} />}
-          {selected === 'preferences' && <Preferences mobile={mobile} />}
-          {selected === 'account' && <AccountSettings />}
+          {current === 'features' && <WorkspaceFeatures />}
+          {current === 'categories' && <SubjectManager key={useCase} />}
+          {current === 'preferences' && <Preferences mobile={mobile} />}
+          {current === 'account' && <AccountSettings />}
         </div>
-      </section>
+      </section>}
       {profileOpen && <StudentProfileModal open onClose={() => setProfileOpen(false)} />}
     </div>
   );

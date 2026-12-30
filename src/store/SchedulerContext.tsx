@@ -146,7 +146,7 @@ interface SchedulerContextValue {
   deleteArchivedPlanner: (studentId: string, archiveId: string) => void;
   removeStudent: (studentId: string) => void;
   toggleTaskStatus: (dayId: string, status: TaskCompletionStatus) => void;
-  setAttendance: (date: string, status: AttendanceStatus | null, notes?: string) => void;
+  setAttendance: (date: string | readonly string[], status: AttendanceStatus | null, notes?: string) => void;
   toggleCatchUpDone: (dayId: string) => void;
   addStudyDays: (items: Array<Omit<StudyDayItem, 'id' | 'studentId' | 'source'>>) => void;
   deleteStudyDay: (dayId: string) => void;
@@ -1058,57 +1058,39 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
   };
 
   const setAttendance = (
-    date: string,
+    date: string | readonly string[],
     status: AttendanceStatus | null,
     notes?: string
   ) => {
-    if (!isIsoCalendarDate(date)) return;
+    const dates = new Set((typeof date === 'string' ? [date] : date).filter(isIsoCalendarDate));
+    if (!dates.size) return;
     const cleanNotes = notes === undefined ? undefined : plainText(notes).slice(0, 2000);
+    const timestamp = Date.now();
     setDb((prev) => {
-      const current = prev.attendanceRecords ?? [];
-      const existing = current.find(
-        (a) => a.studentId === activeStudent.id && a.date === date
-      );
-
-      if (status === null) {
-        return {
-          ...prev,
-          attendanceRecords: current.filter(
-            (a) => !(a.studentId === activeStudent.id && a.date === date)
-          ),
-          tests: useCase !== 'study' ? prev.tests : prev.tests.map((test) =>
-            test.studentId === activeStudent.id &&
-            test.kind !== 'review' &&
-            test.date === date &&
-            (test.status === 'missed' || test.status === 'holiday')
-              ? { ...test, status: 'pending' as const, notes: '' }
-              : test
-          ),
-        };
+      const missing = new Set(dates);
+      const attendanceRecords: AttendanceRecord[] = [];
+      for (const record of prev.attendanceRecords ?? []) {
+        if (record.studentId !== activeStudent.id || !dates.has(record.date)) {
+          attendanceRecords.push(record);
+        } else if (status) {
+          missing.delete(record.date);
+          attendanceRecords.push({ ...record, status, notes: cleanNotes ?? record.notes });
+        }
       }
-
-      const attendanceRecords = existing
-        ? current.map((a) =>
-            a.id === existing.id
-              ? { ...a, status, notes: cleanNotes ?? a.notes }
-              : a
-          )
-        : [
-            ...current,
-            {
-              id: `att-${activeStudent.id}-${date}-${Date.now()}`,
-              studentId: activeStudent.id,
-              date,
-              status,
-              notes: cleanNotes,
-            },
-          ];
+      if (status) {
+        for (const day of missing) {
+          attendanceRecords.push({
+            id: `att-${activeStudent.id}-${day}-${timestamp}`,
+            studentId: activeStudent.id, date: day, status, notes: cleanNotes,
+          });
+        }
+      }
 
       // Attendance is the source of truth for scheduled tests on the same date.
       // A later Present mark restores a missed/holiday test to pending, but never
       // overwrites a score already recorded by the student.
       const tests = useCase !== 'study' ? prev.tests : prev.tests.map((test) => {
-        if (test.studentId !== activeStudent.id || test.kind === 'review' || test.date !== date || test.status === 'graded') {
+        if (test.studentId !== activeStudent.id || test.kind === 'review' || !dates.has(test.date) || test.status === 'graded') {
           return test;
         }
         if (status === 'absent') {
@@ -1117,7 +1099,7 @@ export function SchedulerProvider({ children, workspace }: { children: React.Rea
         if (status === 'holiday') {
           return { ...test, marksObtained: null, maxMarks: null, status: 'holiday' as const, notes: 'Not conducted because attendance is Holiday.' };
         }
-        if (status === 'present' && (test.status === 'missed' || test.status === 'holiday')) {
+        if (test.status === 'missed' || test.status === 'holiday') {
           return { ...test, status: 'pending' as const, notes: '' };
         }
         return test;

@@ -3,7 +3,7 @@ import { ArrowUpRight, CalendarDays, CheckCircle2, ChevronDown, Circle, Clock3, 
 import type { SearchRequest } from '@/components/layout/searchNavigation';
 import { Button, Card } from '@/components/ui/Primitives';
 import { visibleTodos } from '@/services/recurringTodos';
-import { localFocus, schedulerAi } from '@/services/schedulerAi';
+import { aiUnavailable, localFocus, schedulerAi } from '@/services/schedulerAi';
 import { isReviewUseCase } from '@/services/workspaceModes';
 import { useScheduler } from '@/store/SchedulerContext';
 import { formatShortDate, getDayName, shiftIsoDate } from '@/utils/dateUtils';
@@ -71,7 +71,7 @@ function BriefCard({ cacheKey, tone, ai, onNavigate, expanded, onExpand }: Props
   const { client, context, message } = ai;
   const [brief, setBrief] = useState(() => cache.get(cacheKey));
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState<{ snapshot: string; reason: string }>();
   const [panel, setPanel] = useState('');
   const evening = tone === 'evening';
   const hasSessions = context.destinations.includes('sessions');
@@ -108,22 +108,31 @@ function BriefCard({ cacheKey, tone, ai, onNavigate, expanded, onExpand }: Props
   const percent = total ? Math.round(done * 100 / total) : 0;
   const snapshot = JSON.stringify(input);
   const current = brief?.snapshot === snapshot ? brief : undefined;
+  const overdue = lateSessions.length + lateTasks.length;
+  const empty = !total && !overdue && !nextTasks.length && !tests.length;
+  const error = failure?.snapshot === snapshot ? failure.reason : '';
+  const localSummary = [
+    total ? `${done} of ${total} complete today.` : 'Nothing due today.',
+    overdue ? `${overdue} overdue.` : 'Nothing overdue.',
+  ].join(' ');
   const refresh = async () => {
     setBusy(true);
-    setError('');
+    setFailure(undefined);
     try {
       const response = await schedulerAi(client, 'brief', input);
       const result = { ...response, snapshot };
       if (cache.size >= 32) cache.delete(cache.keys().next().value!);
       cache.set(cacheKey, result);
       setBrief(result);
-    } catch (cause) { setError((cause as Error).message); }
-    finally { setBusy(false); }
+    } catch (cause) {
+      // Connection and cooldown messages already clear automatically through useAiStatus.
+      if (!aiUnavailable(client)) setFailure({ snapshot, reason: (cause as Error).message });
+    } finally { setBusy(false); }
   };
   const metrics = [
     ...(hasSessions ? [{ label: 'Sessions', icon: CalendarDays, count: sessions.length, complete: input.sessionsDone }] : []),
     ...(hasTasks ? [{ label: 'Tasks', icon: ListChecks, count: due.length, complete: input.tasksDone }] : []),
-    { label: 'Overdue', icon: Clock3, count: lateSessions.length + lateTasks.length, complete: undefined },
+    { label: 'Overdue', icon: Clock3, count: overdue, complete: undefined },
   ];
   const entries = panel === 'Sessions' ? todaySessions : panel === 'Tasks' ? todayTasks : panel === 'Overdue'
     ? [...lateSessions.map(sessionEntry), ...lateTasks.map(taskEntry)].sort((a, b) => a.date.localeCompare(b.date)) : [];
@@ -186,19 +195,23 @@ function BriefCard({ cacheKey, tone, ai, onNavigate, expanded, onExpand }: Props
             <span className="truncate text-text-secondary">{item.title}</span><ArrowUpRight className="shrink-0" size={14} />
           </button>)}
         </div>}
-        {current && current.summary.length >= 50 && <p className="break-words leading-relaxed">{current.summary}</p>}
+        {(current || empty || error || message) && <p className="break-words leading-relaxed">{current?.summary ?? localSummary}</p>}
         <div className={'flex flex-wrap items-center gap-3 rounded-2xl p-3 ' + (evening ? 'bg-[#e9e6f4] dark:bg-[#38374c]' : 'bg-success-bg')}>
           <div className="min-w-0 flex-[1_1_15rem]">
             <p className="mb-1 flex items-center gap-1.5 text-xs font-bold"><Sparkles size={15} />Suggested focus</p>
-            <p className="break-words">{current && current.focus.length >= 15 ? current.focus : localFocus(input)}</p>
+            <p className="break-words">{current?.focus ?? localFocus(input)}</p>
           </div>
           {isViewAvailable('focus') && <Button size="sm" onClick={() => setActiveView('focus')}><Timer size={15} />Open timer</Button>}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary" aria-live="polite">
-          <span className="flex-1">{message || error || (busy ? 'Preparing your brief…' : current && current.summary.length >= 50
-            ? 'AI summary' : 'Live progress · On device')}</span>
-          {ai.available && <Button size="sm" variant="outline" disabled={busy || !!message} onClick={refresh}>
-            <RefreshCw size={14} className={busy ? 'motion-safe:animate-spin' : ''} />{brief ? 'Refresh' : 'Generate brief'}
+          <span className="min-w-0 flex-1 basis-40">
+            {busy ? 'Preparing your brief…' : <>
+              {current ? 'AI summary' : 'Live progress · On device'}
+              {!empty && (message || error) && <span className="block">{message || error}</span>}
+            </>}
+          </span>
+          {ai.available && !empty && <Button size="sm" variant="outline" disabled={busy || !!message} onClick={refresh}>
+            <RefreshCw size={14} className={busy ? 'motion-safe:animate-spin' : ''} />{error ? 'Try again' : current ? 'Refresh' : 'Generate brief'}
           </Button>}
         </div>
       </div>

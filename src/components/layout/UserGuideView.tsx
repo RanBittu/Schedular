@@ -53,7 +53,8 @@ const guideSections = ({ isolated, useCase, workspaceLabels: labels, hasAcademic
       'On Dashboard, tap Morning Brief or Evening Wrap after 5 pm. The ring shows today’s progress. Tap Sessions, Tasks or Overdue to see items, then tap an entry or upcoming date to open it.',
       ...(__SCHEDULER_DEV_SERVER__ && import.meta.env.DEV && isolated
         ? ['In Demo Sign-In, tap Morning or Evening above the brief to preview either version. Reopening Dashboard restores automatic timing.'] : []),
-      'Use Open timer for the suggested focus block when Timer is enabled. Generate brief and Refresh request an AI summary. Progress and local suggestions update without using AI quota.',
+      'Use Open timer for the suggested focus block when Timer is enabled. When nothing is due, overdue or coming up, the brief runs on your device without using AI quota.',
+      'Choose Generate brief or Refresh for an AI summary. If AI fails, you can still see live progress and a focus suggestion. Tap Try again when available.',
       ...(isViewAvailable('timetable') ? ['In Timetable Studio → Weekly schedule, choose Import with AI. Preview and select rows. Merge keeps overlapping rows, including duplicates. Replace removes the current rows. Apply, then use Undo if needed. On phones, swipe across the preview.'] : []),
       ...(isViewAvailable('syllabus') ? ['In Revision Tracker → Quick Actions → New Revision Plan, choose Extract with AI and then Extract syllabus. Open Review extracted chapters. Select subjects or choose Selective Portion Test for individual chapters. Save Revision Plan, then use Undo if needed.'] : []),
       'AI needs a connection and an enabled account. Free models share usage limits. If a request times out or hits a limit, try later. For scanned PDFs with missing text, upload a clear photo instead. Remove private details before sending text or files. PDF, PNG, JPEG and WebP files up to 20 MB are sent in full. Manual tools remain available.',
@@ -67,7 +68,7 @@ const guideSections = ({ isolated, useCase, workspaceLabels: labels, hasAcademic
   {
     id: 'universal-search', title: 'Find anything in your workspace', icon: Search, screen: 'Universal Search',
     steps: [
-      'Open Search in the top bar, or press ⌘K on Mac or Ctrl+K on Windows and Linux.',
+      'Outside Settings, open Search in the top bar or press ⌘K on Mac or Ctrl+K on Windows and Linux.',
       'Enter a page, action, profile name or saved entry. Try a category, note or date. Use the arrow keys to browse, Home or End within results to jump to the first or last visible action, and Escape to close.',
       'Select Add task or Add session to create an entry in place. Open Focus Timer takes you straight to Timer. Quick actions depend on the tools enabled in your profile.',
       'If a filtered list is empty in Planner, To-Dos, Attendance, Tests or Revision Tracker, use Clear filter or Clear filters to keep the same date or plan and broaden the results.',
@@ -100,7 +101,10 @@ const guideSections = ({ isolated, useCase, workspaceLabels: labels, hasAcademic
       'In Weekly Planner, choose a date or open a session card to see its details.',
       ...(isViewAvailable('attendance') ? [
         `Open ${labels.attendance} and choose Quick Actions → ${useCase === 'study' ? 'Mark Today Present' : 'Check in Today'}. Use Log attendance for another date.`,
-        'Choose Weekly or Monthly in statistics, then select the period and year. Sort history with Date & Day, or the sort button on mobile.',
+        'Choose Weekly or Monthly and a year for totals. In List, sort by Date & Day or use the mobile sort button.',
+        'Below the filters, switch between List and Calendar. Use the arrows or Today to change months. Tap a date to review sessions, save a status and note, or clear a record.',
+        'In either view, choose Select Days. Tap dates to toggle them or Shift-click a second date to include the visible range.',
+        `Choose ${labels.present}, ${labels.absent} or Holiday for all selected days, including hidden ones. Notes stay intact. Clear Selection starts over and Done exits.`,
       ] : []),
     ],
     controls: [
@@ -264,11 +268,12 @@ const guideSections = ({ isolated, useCase, workspaceLabels: labels, hasAcademic
     id: 'settings', view: 'settings', title: 'Customize your workspace in Settings', icon: Settings, screen: 'Settings',
     steps: [
       'Open Settings in the desktop sidebar or under More on mobile.',
+      'On mobile, tap a row to open it. The back arrow returns to the list, then to your workspace. Use the info icon for the User Guide.',
       'Use Profile & workspace to edit your profile, categories or planners.',
       'Use Workspace features to choose your tools. Keep Daily Planner, To-do List or both enabled.',
-      'Search settings by feature or use Clear search if nothing matches. Open Preferences for appearance, focus timer defaults and task rollover.',
+      'Use Search settings to find a feature. On mobile, it’s at the bottom of the category list. Open Preferences for appearance, focus timer defaults and task rollover.',
       'On mobile, open Preferences → Mobile bottom bar to choose up to four shortcuts.',
-      'The top bar shows Synced, Saving, Offline, Sync error, or Saved locally. On phones and tablets this may appear as an icon. Tap the Offline or Sync error indicator to retry, or open Account & sync and choose Sync now.',
+      'Settings hides the workspace top bar. Return to your workspace to see Synced, Saving, Offline, Sync error, or Saved locally. On phones and tablets this may appear as an icon. Tap the Offline or Sync error indicator to retry, or open Account & sync and choose Sync now.',
       'Open Scheduler.ai online first to cache the app and your workspace. You can reopen the workspace and make changes offline on the same browser. Cloud workspaces retry syncing when you reconnect. Select the offline or error icon in the top bar to retry, or check Cloud sync in Settings for details.',
       'Opt in to Browser notifications to receive reminders for pending tests and deadlines due today or tomorrow while Scheduler.ai is open.',
     ],

@@ -25,7 +25,7 @@ const tools = [
     text: 'Extract a revision plan outline from a PDF or photo, or choose a class preset. Work through textbooks and language skills, open available NCERT chapter PDFs and tick off topics as you go.',
     note: 'Pick a test portion, track R1–R3 and see readiness on linked tests. Export checklists as PDF, XLSX or CSV and revision plans as PDF or CSV.' },
   { name: 'Attendance', title: 'Attendance & Check-ins', icon: CircleCheck,
-    text: 'Mark today or fill in a past date with a note. Filter by status to find missed days or holidays without scrolling through every entry.',
+    text: 'Review attendance or check-ins in a list or monthly calendar. Add a note to one day or select several dates to update their status together.',
     note: 'Follow your streak and compare weekly or monthly totals.' },
   { name: 'Tests', title: 'Test & Progress Analytics', icon: ChartNoAxesCombined,
     text: 'Record marks and feedback. A linked score below your revision threshold flags the chapter for revision, so you know what to revisit.',

@@ -5,7 +5,7 @@ type Env = (key: string) => string | undefined;
 const unavailable = () => scheduleJson({ error: 'Scheduler.ai is unavailable.' }, 503);
 const timeout = () => scheduleJson({ error: 'Scheduler.ai timed out.' }, 504);
 const tasks = {
-  brief: 'Write a short morning plan or evening wrap based only on counts and dates. Cover progress, overdue work and upcoming dates. Recommend one specific focus block. Ignore disabled destinations. Call tests exams in study, reviews in work, check-ins in personal and milestones in custom.',
+  brief: 'Write a short morning plan or evening wrap based only on counts and dates. Cover progress, overdue work and upcoming dates. Recommend one specific focus block. Return exactly two nonempty strings, "summary" (one or two sentences) and "focus" (one short action with a duration). Ignore disabled destinations. Call tests exams in study, reviews in work, check-ins in personal and milestones in custom.',
   syllabus: 'Extract chapters grouped by subject on every page. A heading like Maths Syllabus means subject Maths for all chapters below it. Chapter 1 Algebra means number 1 and title Algebra. Topics belong only in topics. Preserve headings, numbers, language and topics. Use empty strings for absent section or number.',
   timetable: 'Extract all weekly timetable rows, including overlapping times. Preserve weekdays. Use 24-hour HH:mm. One slot per occupied day per row. Label is subject or activity. Topic may be empty.',
 };
@@ -86,9 +86,16 @@ export async function forwardAi(request: Request, env: Env, reserve?: () => Prom
         if ([408, 504].includes(response.status)) return timeout();
         return unavailable();
       }
-      const choice = (await response.json())?.choices?.[0];
-      if (choice?.finish_reason !== 'stop' || typeof choice.message?.content !== 'string') break;
-      return scheduleJson(outputs[purpose].parse(JSON.parse(choice.message.content.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1'))));
+      try {
+        const choice = (await response.json())?.choices?.[0];
+        if (choice?.finish_reason !== 'stop' || typeof choice.message?.content !== 'string') throw new Error('Incomplete response');
+        const json = choice.message.content.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1');
+        return scheduleJson(outputs[purpose].parse(JSON.parse(json)));
+      } catch {
+        // Some models accept structured output but fail to follow it. Retry once with the schema in the prompt.
+        if (signal.aborted) return timeout();
+        if (!strict || purpose !== 'brief') break;
+      }
     }
   } catch {
     if (signal.aborted) return timeout();

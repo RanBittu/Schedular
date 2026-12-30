@@ -92,3 +92,36 @@ Deno.test('paid settings cannot trigger paid routing', async () => {
     check(result.ok);
   });
 });
+
+const brief = {
+  today: '2026-12-30', mode: 'personal', destinations: ['todos'], tone: 'evening',
+  sessionsToday: 0, sessionsDone: 0, overdueSessions: 0, tasksToday: 1, tasksDone: 1,
+  overdueTasks: 0, highPriorityOpen: 0, upcomingTasks: [], upcomingTests: [],
+};
+Deno.test('brief retries malformed structured output and accepts a concise summary', async () => {
+  let attempts = 0;
+  await mock(options => {
+    const body = JSON.parse(String(options.body));
+    if (attempts === 1) return complete({ summary: 'Missing focus' });
+    check(!body.response_format && body.messages[0].content.includes('"required"'));
+    return complete({ summary: 'All done.', focus: 'Plan tomorrow.' });
+  }, async () => {
+    const result = await forwardAi(request('brief', JSON.stringify(brief)), env, async () => { attempts++; });
+    check(result.ok && attempts === 2 && (await result.json()).summary === 'All done.');
+  });
+});
+
+Deno.test('brief stops after two invalid responses and checks quota before retrying', async () => {
+  for (const limited of [true, false]) {
+    let attempts = 0;
+    let calls = 0;
+    await mock(() => {
+      calls++;
+      return Response.json({ choices: [] });
+    }, async () => {
+      const result = await forwardAi(request('brief', JSON.stringify({ ...brief, tone: 'morning' })), env,
+        async () => ++attempts === 2 && limited ? new Response(null, { status: 429 }) : undefined);
+      check(attempts === 2 && calls === (limited ? 1 : 2) && result.status === (limited ? 429 : 502));
+    });
+  }
+});

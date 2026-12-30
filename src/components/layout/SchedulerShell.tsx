@@ -138,11 +138,11 @@ export function SchedulerShell() {
         {!settingsOpen && !focusLockActive && <Sidebar />}
 
         <div className="flex flex-1 flex-col min-w-0 h-full overflow-hidden">
-          {!focusLockActive && <TopBar changesOpen={changesOpen} onOpenChanges={openChanges}
+          {!settingsOpen && !focusLockActive && <TopBar changesOpen={changesOpen} onOpenChanges={openChanges}
             onOpenWeeklyPlanner={openWeeklyPlanner} onSearchNavigate={openDestination} />}
 
           <div ref={contentScroll} className="workspace-scroll min-h-0 flex-1 overflow-y-auto">
-            <main ref={mainContent} tabIndex={-1} className={settingsOpen ? 'min-h-full lg:h-full' : 'px-3 py-4 sm:px-7 sm:py-6 max-w-[1440px] w-full mx-auto'}>
+            <main ref={mainContent} tabIndex={-1} className={settingsOpen ? 'h-full' : 'px-3 py-4 sm:px-7 sm:py-6 max-w-[1440px] w-full mx-auto'}>
               {activeView === 'dashboard' && (
                 <Suspense fallback={<div className="fixed inset-0 z-30"><WorkspaceLoading /></div>}>
                   <DashboardView
@@ -172,7 +172,7 @@ export function SchedulerShell() {
               {activeView === 'tests' && (isReviewUseCase(useCase)
                 ? <ReviewTrackerView key={activeStudent.id} /> : <TestTrackerView key={activeStudent.id} />)}
               {activeView === 'settings' && (
-                <SettingsView key={`settings:${activeStudent.id}`} onBack={() =>
+                <SettingsView onOpenChanges={openChanges} key={`settings:${activeStudent.id}`} onBack={() =>
                   setActiveView(lastWorkspaceView.current !== 'settings' && isViewAvailable(lastWorkspaceView.current)
                     ? lastWorkspaceView.current : 'dashboard')} />
               )}

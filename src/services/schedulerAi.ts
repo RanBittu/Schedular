@@ -78,8 +78,13 @@ export async function schedulerAi<P extends Purpose>(client: SupabaseClient | un
     cooldowns.set(client, { until: Date.now() + 60000, message: failure(status) });
     window.dispatchEvent(new Event('scheduler-ai-status'));
   }
-  if (status) throw new Error(failure(status));
-  return outputs[purpose].parse(data) as Result<P>;
+  const briefFailure = 'Couldn’t generate the AI brief.';
+  if (status) throw new Error(purpose === 'brief' && [400, 502].includes(status) ? briefFailure : failure(status));
+  try { return outputs[purpose].parse(data) as Result<P>; }
+  catch (cause) {
+    if (purpose === 'brief') throw new Error(briefFailure);
+    throw cause;
+  }
 }
 
 export function reviewRows(data: Result<'quick-add'>, categories: string[]): AiDraft[] {
